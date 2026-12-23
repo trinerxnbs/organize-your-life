@@ -752,6 +752,33 @@ async function renderFriends() {
       });
       card.querySelector(".friend-card-actions").appendChild(cancelButton);
     }
+
+    if (friend.status === "accepted") {
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "secondary-button";
+      removeButton.textContent = "Usuń znajomego";
+      removeButton.addEventListener("click", async () => {
+        if (!window.confirm(`Usunąć znajomego ${friend.username}?`)) return;
+        removeButton.disabled = true;
+        const { data: result, error } =
+          await supabaseClient.rpc("remove_friend", { p_friendship_id: friend.id });
+        if (error) {
+          $("#friend-status").textContent = error.message;
+          $("#friend-status").className = "vault-status friend-status-error";
+          removeButton.disabled = false;
+          return;
+        }
+        $("#friend-status").textContent =
+          result === "removed" ? "Znajomy został usunięty." : "Nie udało się usunąć znajomego.";
+        $("#friend-status").className =
+          result === "removed"
+            ? "vault-status friend-status-success"
+            : "vault-status friend-status-error";
+        await renderFriends();
+      });
+      card.querySelector(".friend-card-actions").appendChild(removeButton);
+    }
     $("#friends-list").appendChild(card);
   });
 }

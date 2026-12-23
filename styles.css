@@ -475,6 +475,9 @@ h1 { font-size: 32px; }
 }
 .friend-add-button,
 .friend-card-actions .secondary-button { white-space: nowrap; }
+.friend-card-actions .secondary-button:last-child {
+  margin-left: 2px;
+}
 .password-card {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) 1fr auto;

@@ -365,6 +365,34 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.reject_friend_request(uuid) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.remove_friend(p_friendship_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  DELETE FROM public.friendships f
+  WHERE f.id = p_friendship_id
+    AND (f.requester_id = auth.uid() OR f.addressee_id = auth.uid())
+    AND f.status = 'accepted';
+
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  IF deleted_count = 0 THEN
+    RETURN 'not_found';
+  END IF;
+  RETURN 'removed';
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.remove_friend(uuid) TO authenticated;
+
 -- Refresh PostgREST schema cache after changing friendship RPC signatures.
 NOTIFY pgrst, 'reload schema';
 
