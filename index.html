@@ -18,15 +18,15 @@
         </div>
       </div>
       <h1 id="login-title">Utwórz konto lokalne</h1>
-      <p id="login-copy">Konto działa tylko w tej przeglądarce na tym urządzeniu.</p>
+      <p id="login-copy">Konto jest przechowywane w projekcie Supabase.</p>
       <form id="app-login-form" class="app-login-form">
-        <input id="account-name" type="text" maxlength="60" placeholder="Nazwa użytkownika" required>
+        <input id="account-name" type="email" maxlength="120" placeholder="Adres e-mail" required>
         <input id="account-password" type="password" minlength="8" autocomplete="current-password" placeholder="Hasło" required>
         <button class="primary-button" type="submit" id="login-submit">Załóż konto</button>
       </form>
       <button id="login-mode-toggle" class="text-button" type="button">Mam już konto — zaloguj się</button>
       <div id="login-status" class="vault-status" role="status"></div>
-      <small class="login-warning">To lokalna ochrona statycznej strony, a nie zabezpieczenie klasy enterprise ani serwerowa autoryzacja.</small>
+      <small class="login-warning">Dostęp i dane są chronione przez Supabase Auth oraz reguły RLS.</small>
     </div>
   </section>
 
@@ -183,6 +183,8 @@
       </section>
     </main>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

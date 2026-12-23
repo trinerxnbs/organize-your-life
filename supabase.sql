@@ -1,0 +1,253 @@
+-- Organize Your Life - Supabase schema
+-- Run in Supabase SQL Editor.
+-- Supabase Auth manages authentication and login sessions.
+-- pgcrypto is referenced by search_path rather than public.
+
+SET search_path TO extensions, pg_catalog;
+
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  username text NOT NULL UNIQUE,
+  display_name text,
+  email text,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.organizations (
+  id uuid PRIMARY KEY DEFAULT extensions.gen_random_uuid(),
+  external_id text NOT NULL UNIQUE,
+  name text NOT NULL,
+  provider text,
+  owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.organization_memberships (
+  id uuid PRIMARY KEY DEFAULT extensions.gen_random_uuid(),
+  organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  role text NOT NULL DEFAULT 'member'
+    CHECK (role IN ('owner', 'admin', 'member')),
+  is_active boolean NOT NULL DEFAULT true,
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (organization_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.login_audit (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  organization_id uuid REFERENCES public.organizations(id) ON DELETE SET NULL,
+  event_type text NOT NULL,
+  ip_address inet,
+  user_agent text,
+  provider_subject text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS organization_memberships_org_idx
+  ON public.organization_memberships (organization_id);
+CREATE INDEX IF NOT EXISTS organization_memberships_user_idx
+  ON public.organization_memberships (user_id);
+CREATE INDEX IF NOT EXISTS login_audit_user_created_idx
+  ON public.login_audit (user_id, created_at DESC);
+
+CREATE OR REPLACE FUNCTION public.set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = extensions, pg_catalog
+AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS profiles_set_updated_at ON public.profiles;
+CREATE TRIGGER profiles_set_updated_at
+BEFORE UPDATE ON public.profiles
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS organizations_set_updated_at ON public.organizations;
+CREATE TRIGGER organizations_set_updated_at
+BEFORE UPDATE ON public.organizations
+FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = extensions, pg_catalog
+AS $$
+DECLARE
+  base_username text;
+  username text;
+  suffix integer := 0;
+BEGIN
+  base_username := lower(coalesce(
+    NEW.raw_user_meta_data->>'username',
+    split_part(coalesce(NEW.email, 'user'), '@', 1),
+    'user'
+  ));
+  base_username := regexp_replace(base_username, '[^a-z0-9_-]', '-', 'g');
+  base_username := left(nullif(base_username, ''), 55);
+  username := base_username;
+
+  WHILE EXISTS (SELECT 1 FROM public.profiles p WHERE p.username = username) LOOP
+    suffix := suffix + 1;
+    username := left(base_username, 45) || '-' || suffix;
+  END LOOP;
+
+  INSERT INTO public.profiles (id, username, display_name, email)
+  VALUES (
+    NEW.id,
+    username,
+    coalesce(NEW.raw_user_meta_data->>'display_name', base_username),
+    NEW.email
+  )
+  ON CONFLICT (id) DO UPDATE
+  SET email = EXCLUDED.email,
+      display_name = coalesce(profiles.display_name, EXCLUDED.display_name);
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
+CREATE OR REPLACE FUNCTION public.is_org_member(target_organization_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = extensions, pg_catalog
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.organization_memberships m
+    WHERE m.organization_id = target_organization_id
+      AND m.user_id = auth.uid()
+      AND m.is_active
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_org_admin(target_organization_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = extensions, pg_catalog
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.organization_memberships m
+    WHERE m.organization_id = target_organization_id
+      AND m.user_id = auth.uid()
+      AND m.is_active
+      AND m.role IN ('owner', 'admin')
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM public.organizations o
+    WHERE o.id = target_organization_id
+      AND o.owner_id = auth.uid()
+  );
+$$;
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.organization_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.login_audit ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS profiles_self_select ON public.profiles;
+CREATE POLICY profiles_self_select ON public.profiles
+FOR SELECT TO authenticated
+USING (id = auth.uid());
+
+DROP POLICY IF EXISTS profiles_self_update ON public.profiles;
+CREATE POLICY profiles_self_update ON public.profiles
+FOR UPDATE TO authenticated
+USING (id = auth.uid())
+WITH CHECK (id = auth.uid());
+
+DROP POLICY IF EXISTS organizations_member_select ON public.organizations;
+CREATE POLICY organizations_member_select ON public.organizations
+FOR SELECT TO authenticated
+USING (public.is_org_member(id) OR owner_id = auth.uid());
+
+DROP POLICY IF EXISTS organizations_create ON public.organizations;
+CREATE POLICY organizations_create ON public.organizations
+FOR INSERT TO authenticated
+WITH CHECK (owner_id = auth.uid());
+
+DROP POLICY IF EXISTS organizations_owner_admin_update ON public.organizations;
+CREATE POLICY organizations_owner_admin_update ON public.organizations
+FOR UPDATE TO authenticated
+USING (owner_id = auth.uid() OR public.is_org_admin(id))
+WITH CHECK (owner_id = auth.uid() OR public.is_org_admin(id));
+
+DROP POLICY IF EXISTS memberships_own_or_admin_select ON public.organization_memberships;
+CREATE POLICY memberships_own_or_admin_select ON public.organization_memberships
+FOR SELECT TO authenticated
+USING (
+  user_id = auth.uid()
+  OR public.is_org_admin(organization_id)
+);
+
+DROP POLICY IF EXISTS memberships_admin_insert ON public.organization_memberships;
+CREATE POLICY memberships_admin_insert ON public.organization_memberships
+FOR INSERT TO authenticated
+WITH CHECK (
+  (user_id = auth.uid() AND EXISTS (
+    SELECT 1 FROM public.organizations o
+    WHERE o.id = organization_id
+      AND o.owner_id = auth.uid()
+  ))
+  OR public.is_org_admin(organization_id)
+);
+
+DROP POLICY IF EXISTS memberships_admin_update ON public.organization_memberships;
+CREATE POLICY memberships_admin_update ON public.organization_memberships
+FOR UPDATE TO authenticated
+USING (public.is_org_admin(organization_id))
+WITH CHECK (public.is_org_admin(organization_id));
+
+DROP POLICY IF EXISTS memberships_admin_or_self_delete ON public.organization_memberships;
+CREATE POLICY memberships_admin_or_self_delete ON public.organization_memberships
+FOR DELETE TO authenticated
+USING (
+  user_id = auth.uid()
+  OR public.is_org_admin(organization_id)
+);
+
+DROP POLICY IF EXISTS login_audit_self_insert ON public.login_audit;
+CREATE POLICY login_audit_self_insert ON public.login_audit
+FOR INSERT TO authenticated
+WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS login_audit_self_select ON public.login_audit;
+CREATE POLICY login_audit_self_select ON public.login_audit
+FOR SELECT TO authenticated
+USING (
+  user_id = auth.uid()
+  OR (
+    organization_id IS NOT NULL
+    AND public.is_org_admin(organization_id)
+  )
+);
+
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.organizations TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.organization_memberships TO authenticated;
+GRANT SELECT, INSERT ON public.login_audit TO authenticated;
+
+-- Restore a safe default for this SQL Editor session.
+RESET search_path;
