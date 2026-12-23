@@ -117,6 +117,24 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.lookup_email_for_username(p_username text)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = auth, public, pg_catalog
+AS $$
+  SELECT u.email
+  FROM auth.users u
+  JOIN public.profiles p ON p.id = u.id
+  WHERE lower(p.username) = lower(btrim(p_username))
+    AND p.is_active
+  LIMIT 1;
+$$;
+
+REVOKE ALL ON FUNCTION public.lookup_email_for_username(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.lookup_email_for_username(text) TO anon, authenticated;
+
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
 AFTER INSERT ON auth.users

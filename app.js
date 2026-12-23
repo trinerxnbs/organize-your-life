@@ -46,6 +46,10 @@ function setLoginMode(mode) {
   $("#login-mode-toggle").textContent = isLogin
     ? "Nie mam konta — utwórz lokalne"
     : "Mam już konto — zaloguj się";
+  $("#account-name").placeholder = isLogin ? "Nazwa użytkownika" : "Nazwa użytkownika";
+  $("#account-name").type = "text";
+  $("#account-email").hidden = isLogin;
+  $("#account-email").required = !isLogin;
   $("#account-password").autocomplete = isLogin ? "current-password" : "new-password";
   $("#login-status").textContent = "";
 }
@@ -73,17 +77,21 @@ $("#app-login-form").addEventListener("submit", async (event) => {
     return;
   }
 
-  const email = $("#account-name").value.trim();
+  const username = $("#account-name").value.trim();
+  const email = appLoginMode === "register"
+    ? $("#account-email").value.trim()
+    : "";
   const password = $("#account-password").value;
-  if (!email || password.length < 8) {
-    $("#login-status").textContent = "Podaj adres e-mail i hasło o długości co najmniej 8 znaków.";
+  if (!username || password.length < 8 || (appLoginMode === "register" && !email)) {
+    $("#login-status").textContent = appLoginMode === "register"
+      ? "Podaj nazwę użytkownika, adres e-mail i hasło o długości co najmniej 8 znaków."
+      : "Podaj nazwę użytkownika i hasło o długości co najmniej 8 znaków.";
     return;
   }
 
   $("#login-submit").disabled = true;
   try {
     if (appLoginMode === "register") {
-      const username = email.split("@")[0];
       const { error } = await supabaseClient.auth.signUp({
         email,
         password,
@@ -100,6 +108,14 @@ $("#app-login-form").addEventListener("submit", async (event) => {
         setLoginMode("login");
       }
     } else {
+      const { data: resolvedEmail, error: lookupError } =
+        await supabaseClient.rpc("lookup_email_for_username", { p_username: username });
+      if (lookupError) throw lookupError;
+      if (!resolvedEmail) {
+        $("#login-status").textContent = "Nieprawidłowa nazwa użytkownika lub hasło.";
+        return;
+      }
+      const email = resolvedEmail;
       const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
       if (error) throw error;
       $("#app-login-form").reset();
