@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Organize Your Life — osobisty kalendarz, notatnik i baza linków.">
+  <title>Organize Your Life</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <section id="app-login" class="app-login">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="brand-mark">O</span>
+        <div>
+          <strong>Organize</strong>
+          <small>YOUR LIFE</small>
+        </div>
+      </div>
+      <h1 id="login-title">Utwórz konto lokalne</h1>
+      <p id="login-copy">Konto działa tylko w tej przeglądarce na tym urządzeniu.</p>
+      <form id="app-login-form" class="app-login-form">
+        <input id="account-name" type="text" maxlength="60" placeholder="Nazwa użytkownika" required>
+        <input id="account-password" type="password" minlength="8" autocomplete="current-password" placeholder="Hasło" required>
+        <button class="primary-button" type="submit" id="login-submit">Załóż konto</button>
+      </form>
+      <button id="login-mode-toggle" class="text-button" type="button">Mam już konto — zaloguj się</button>
+      <div id="login-status" class="vault-status" role="status"></div>
+      <small class="login-warning">To lokalna ochrona statycznej strony, a nie zabezpieczenie klasy enterprise ani serwerowa autoryzacja.</small>
+    </div>
+  </section>
+
+  <div class="app-shell" id="app-shell" hidden>
+    <aside class="sidebar" aria-label="Nawigacja">
+      <a class="brand" href="#" aria-label="Organize Your Life">
+        <span class="brand-mark">O</span>
+        <span class="brand-copy">
+          <strong>Organize</strong>
+          <small>YOUR LIFE</small>
+        </span>
+      </a>
+
+      <nav class="nav">
+        <button class="nav-item active" type="button" data-view="calendar">
+          <span class="nav-icon" aria-hidden="true">▦</span>
+          Kalendarz
+        </button>
+        <button class="nav-item" type="button" data-view="notes">
+          <span class="nav-icon" aria-hidden="true">✎</span>
+          Notatnik
+        </button>
+        <button class="nav-item" type="button" data-view="links">
+          <span class="nav-icon" aria-hidden="true">⌁</span>
+          Linki
+        </button>
+        <button class="nav-item" type="button" data-view="passwords">
+          <span class="nav-icon" aria-hidden="true">◇</span>
+          Hasła
+        </button>
+      </nav>
+
+      <a class="token-method" href="https://trinerxnbs.github.io/metoda-zetonowa/" target="_blank" rel="noopener noreferrer">
+        <span>Metoda żetonowa</span>
+        <span aria-hidden="true">↗</span>
+      </a>
+    </aside>
+
+    <main>
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">PANEL GŁÓWNY</p>
+          <h1 id="page-title">Twój kalendarz</h1>
+        </div>
+        <div class="topbar-actions">
+          <div class="date-pill" id="today-pill"></div>
+          <div class="account-actions">
+            <span id="account-name-label" class="account-name"></span>
+            <button class="secondary-button" id="logout-button" type="button">Wyloguj</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="view active" id="calendar-view" aria-labelledby="page-title">
+        <div class="calendar-card">
+          <div class="calendar-toolbar">
+            <div class="month-nav">
+              <button class="icon-button" id="prev-month" type="button" aria-label="Poprzedni miesiąc">‹</button>
+              <h2 id="calendar-month"></h2>
+              <button class="icon-button" id="next-month" type="button" aria-label="Następny miesiąc">›</button>
+            </div>
+            <button class="primary-button" id="today-button" type="button">Dzisiaj</button>
+          </div>
+          <div class="weekday-row" aria-hidden="true">
+            <span>Pon</span><span>Wt</span><span>Śr</span><span>Czw</span><span>Pt</span><span>Sob</span><span>Niedz</span>
+          </div>
+          <div class="calendar-grid" id="calendar-grid"></div>
+        </div>
+
+        <aside class="day-panel">
+          <p class="eyebrow">WYBRANY DZIEŃ</p>
+          <h2 id="selected-date"></h2>
+          <form id="event-form" class="event-form">
+            <input id="event-title" type="text" maxlength="80" placeholder="Dodaj wydarzenie..." required>
+            <button type="submit" aria-label="Dodaj wydarzenie">+</button>
+          </form>
+          <div id="event-list" class="event-list"></div>
+        </aside>
+      </section>
+
+      <section class="view" id="notes-view" aria-labelledby="page-title">
+        <div class="notes-layout">
+          <aside class="notes-list-panel">
+            <div class="section-heading">
+              <h2>Moje notatki</h2>
+              <button class="primary-button" id="new-note" type="button">+ Nowa</button>
+            </div>
+            <div id="notes-list" class="notes-list"></div>
+          </aside>
+          <div class="editor-panel">
+            <input id="note-title" class="note-title-input" type="text" placeholder="Tytuł notatki">
+            <textarea id="note-body" placeholder="Zapisuj myśli, pomysły i zadania..."></textarea>
+            <div class="save-status" id="save-status">Zapisane lokalnie</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="links-view" aria-labelledby="page-title">
+        <div class="links-header">
+          <div>
+            <p class="eyebrow">BIBLIOTEKA</p>
+            <h2>Twoje linki</h2>
+          </div>
+          <form id="link-form" class="link-form">
+            <input id="link-name" type="text" maxlength="60" placeholder="Nazwa" required>
+            <input id="link-url" type="url" placeholder="https://..." required>
+            <button class="primary-button" type="submit">Dodaj link</button>
+          </form>
+        </div>
+        <div id="links-grid" class="links-grid"></div>
+      </section>
+
+      <section class="view" id="passwords-view" aria-labelledby="page-title">
+        <div class="password-vault">
+          <div id="vault-lock" class="vault-lock">
+            <div class="vault-lock-icon" aria-hidden="true">◇</div>
+            <h2 id="vault-lock-title">Zabezpiecz magazyn</h2>
+            <p id="vault-lock-copy">Utwórz hasło główne. To hasło nie może zostać odzyskane.</p>
+            <form id="vault-unlock-form" class="vault-unlock-form">
+              <input id="vault-master-password" type="password" minlength="8" autocomplete="current-password" placeholder="Hasło główne" required>
+              <button class="primary-button" type="submit">Rozpocznij</button>
+            </form>
+            <div id="vault-status" class="vault-status" role="status"></div>
+          </div>
+
+          <div id="vault-content" class="vault-content" hidden>
+            <div class="vault-toolbar">
+              <div>
+                <p class="eyebrow">ZASZYFROWANY MAGAZYN</p>
+                <h2>Moje hasła</h2>
+              </div>
+              <div>
+                <button class="secondary-button" id="vault-lock-button" type="button">Zablokuj</button>
+                <button class="primary-button" id="vault-add-button" type="button">+ Dodaj hasło</button>
+              </div>
+            </div>
+            <div id="vault-content-status" class="vault-status" role="status"></div>
+
+            <form id="password-form" class="password-form" hidden>
+              <input id="password-name" type="text" maxlength="80" placeholder="Nazwa (np. Konto bankowe)" required>
+              <input id="password-username" type="text" maxlength="120" placeholder="Login / adres e-mail">
+              <input id="password-secret" type="password" maxlength="500" placeholder="Hasło" required>
+              <input id="password-url" type="url" placeholder="https://...">
+              <textarea id="password-notes" maxlength="1000" placeholder="Notatki"></textarea>
+              <div class="password-form-actions">
+                <button class="secondary-button" id="password-cancel" type="button">Anuluj</button>
+                <button class="primary-button" type="submit">Zapisz</button>
+              </div>
+            </form>
+
+            <div id="password-list" class="password-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

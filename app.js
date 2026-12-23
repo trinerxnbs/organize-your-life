@@ -1,0 +1,584 @@
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+const storage = {
+  get(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+    catch { return fallback; }
+  },
+  set(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+};
+
+const appAccountKey = "oyl-app-account";
+const appSessionKey = "oyl-app-session";
+let appLoginMode = "register";
+
+async function deriveAccountHash(password, salt) {
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: 250000, hash: "SHA-256" },
+    baseKey,
+    256
+  );
+  return new Uint8Array(bits);
+}
+
+function showApp() {
+  $("#app-login").hidden = true;
+  $("#app-shell").hidden = false;
+  const account = storage.get(appAccountKey, null);
+  $("#account-name-label").textContent = account ? account.name : "";
+}
+
+function showLogin() {
+  $("#app-login").hidden = false;
+  $("#app-shell").hidden = true;
+}
+
+function setLoginMode(mode) {
+  appLoginMode = mode;
+  const isLogin = mode === "login";
+  $("#login-title").textContent = isLogin ? "Zaloguj się" : "Utwórz konto lokalne";
+  $("#login-copy").textContent = isLogin
+    ? "Wpisz dane konta utworzonego w tej przeglądarce."
+    : "Konto działa tylko w tej przeglądarce na tym urządzeniu.";
+  $("#login-submit").textContent = isLogin ? "Zaloguj się" : "Załóż konto";
+  $("#login-mode-toggle").textContent = isLogin
+    ? "Nie mam konta — utwórz lokalne"
+    : "Mam już konto — zaloguj się";
+  $("#account-password").autocomplete = isLogin ? "current-password" : "new-password";
+  $("#login-status").textContent = "";
+}
+
+function initAppAuth() {
+  setLoginMode("login");
+  showLogin();
+}
+
+$("#login-mode-toggle").addEventListener("click", () => {
+  setLoginMode(appLoginMode === "login" ? "register" : "login");
+});
+
+$("#app-login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!window.crypto || !crypto.subtle) {
+    $("#login-status").textContent = "Logowanie wymaga lokalnego serwera lub połączenia HTTPS.";
+    return;
+  }
+
+  const name = $("#account-name").value.trim();
+  const password = $("#account-password").value;
+  if (!name || password.length < 8) {
+    $("#login-status").textContent = "Podaj nazwę i hasło o długości co najmniej 8 znaków.";
+    return;
+  }
+
+  const account = storage.get(appAccountKey, null);
+  try {
+    if (!account) {
+      if (appLoginMode === "login") {
+        $("#login-status").textContent = "Nie ma jeszcze konta w tej przeglądarce.";
+        return;
+      }
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const hash = await deriveAccountHash(password, salt);
+      storage.set(appAccountKey, { name, salt: bytesToBase64(salt), hash: bytesToBase64(hash) });
+      sessionStorage.setItem(appSessionKey, "active");
+      showApp();
+      return;
+    }
+
+    if (appLoginMode === "register") {
+      $("#login-status").textContent = "W tej przeglądarce konto już istnieje. Zaloguj się.";
+      setLoginMode("login");
+      return;
+    }
+
+    if (name !== account.name) {
+      $("#login-status").textContent = "Nieprawidłowa nazwa użytkownika lub hasło.";
+      return;
+    }
+    const hash = await deriveAccountHash(password, base64ToBytes(account.salt));
+    const storedHash = base64ToBytes(account.hash);
+    const matches = hash.length === storedHash.length && hash.every((byte, index) => byte === storedHash[index]);
+    if (!matches) {
+      $("#login-status").textContent = "Nieprawidłowa nazwa użytkownika lub hasło.";
+      return;
+    }
+    sessionStorage.setItem(appSessionKey, "active");
+    $("#app-login-form").reset();
+    showApp();
+  } catch {
+    $("#login-status").textContent = "Nie udało się przetworzyć logowania.";
+  }
+});
+
+const today = new Date();
+let calendarDate = new Date(today.getFullYear(), today.getMonth(), 1);
+let selectedDate = dateKey(today);
+let events = storage.get("oyl-events", {});
+
+function dateKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function parseKey(key) {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function formatPolishDate(date) {
+  return date.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" });
+}
+
+$("#today-pill").textContent = today.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" });
+
+function renderCalendar() {
+  const monthName = calendarDate.toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
+  $("#calendar-month").textContent = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+
+  const year = calendarDate.getFullYear();
+  const month = calendarDate.getMonth();
+  const gridStart = new Date(year, month, 1 - ((new Date(year, month, 1).getDay() + 6) % 7));
+  const grid = $("#calendar-grid");
+  grid.replaceChildren();
+
+  for (let i = 0; i < 42; i++) {
+    const date = new Date(gridStart);
+    date.setDate(gridStart.getDate() + i);
+    const key = dateKey(date);
+    const day = document.createElement("button");
+    day.type = "button";
+    day.className = "calendar-day";
+    if (date.getMonth() !== month) day.classList.add("outside");
+    if (key === dateKey(today)) day.classList.add("today");
+    if (key === selectedDate) day.classList.add("selected");
+    day.dataset.date = key;
+    day.innerHTML = `<span class="day-number">${date.getDate()}</span>`;
+    (events[key] || []).slice(0, 2).forEach((event) => {
+      const dot = document.createElement("span");
+      dot.className = "event-dot";
+      dot.textContent = event;
+      day.appendChild(dot);
+    });
+    day.addEventListener("click", () => selectDate(key));
+    grid.appendChild(day);
+  }
+  renderSelectedDate();
+}
+
+function selectDate(key) {
+  selectedDate = key;
+  const date = parseKey(key);
+  if (date.getMonth() !== calendarDate.getMonth() || date.getFullYear() !== calendarDate.getFullYear()) {
+    calendarDate = new Date(date.getFullYear(), date.getMonth(), 1);
+  }
+  renderCalendar();
+}
+
+function renderSelectedDate() {
+  $("#selected-date").textContent = formatPolishDate(parseKey(selectedDate));
+  const list = $("#event-list");
+  list.replaceChildren();
+  const dayEvents = events[selectedDate] || [];
+  if (!dayEvents.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Brak wydarzeń";
+    list.appendChild(empty);
+    return;
+  }
+  dayEvents.forEach((event, index) => {
+    const item = document.createElement("div");
+    item.className = "event-item";
+    item.innerHTML = `<span></span><button type="button" aria-label="Usuń wydarzenie">×</button>`;
+    item.querySelector("span").textContent = event;
+    item.querySelector("button").addEventListener("click", () => {
+      events[selectedDate].splice(index, 1);
+      if (!events[selectedDate].length) delete events[selectedDate];
+      storage.set("oyl-events", events);
+      renderCalendar();
+    });
+    list.appendChild(item);
+  });
+}
+
+$("#prev-month").addEventListener("click", () => {
+  calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1);
+  renderCalendar();
+});
+$("#next-month").addEventListener("click", () => {
+  calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1);
+  renderCalendar();
+});
+$("#today-button").addEventListener("click", () => {
+  calendarDate = new Date(today.getFullYear(), today.getMonth(), 1);
+  selectedDate = dateKey(today);
+  renderCalendar();
+});
+$("#event-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = $("#event-title");
+  const title = input.value.trim();
+  if (!title) return;
+  events[selectedDate] = [...(events[selectedDate] || []), title];
+  storage.set("oyl-events", events);
+  input.value = "";
+  renderCalendar();
+});
+
+let notes = storage.get("oyl-notes", []);
+let activeNoteId = null;
+let saveTimer;
+
+function ensureNote() {
+  if (!notes.length) {
+    notes = [{ id: String(Date.now()), title: "Witaj!", body: "Tutaj możesz zapisować swoje myśli i pomysły.", updated: Date.now() }];
+    storage.set("oyl-notes", notes);
+  }
+  if (!notes.some((note) => note.id === activeNoteId)) activeNoteId = notes[0].id;
+}
+
+function renderNotes() {
+  ensureNote();
+  const list = $("#notes-list");
+  list.replaceChildren();
+  notes.forEach((note) => {
+    const item = document.createElement("div");
+    item.className = `note-list-item${note.id === activeNoteId ? " active" : ""}`;
+    item.innerHTML = `<strong></strong><small></small>`;
+    item.querySelector("strong").textContent = note.title || "Bez tytułu";
+    item.querySelector("small").textContent = new Date(note.updated).toLocaleDateString("pl-PL");
+    item.addEventListener("click", () => {
+      activeNoteId = note.id;
+      renderNotes();
+    });
+    list.appendChild(item);
+  });
+  const note = notes.find((item) => item.id === activeNoteId);
+  $("#note-title").value = note.title;
+  $("#note-body").value = note.body;
+}
+
+function saveActiveNote() {
+  const note = notes.find((item) => item.id === activeNoteId);
+  if (!note) return;
+  note.title = $("#note-title").value;
+  note.body = $("#note-body").value;
+  note.updated = Date.now();
+  storage.set("oyl-notes", notes);
+  $("#save-status").textContent = "Zapisane lokalnie";
+  renderNotesListOnly();
+}
+
+function renderNotesListOnly() {
+  const list = $("#notes-list");
+  list.replaceChildren();
+  notes.forEach((note) => {
+    const item = document.createElement("div");
+    item.className = `note-list-item${note.id === activeNoteId ? " active" : ""}`;
+    item.innerHTML = `<strong></strong><small></small>`;
+    item.querySelector("strong").textContent = note.title || "Bez tytułu";
+    item.querySelector("small").textContent = new Date(note.updated).toLocaleDateString("pl-PL");
+    item.addEventListener("click", () => { activeNoteId = note.id; renderNotes(); });
+    list.appendChild(item);
+  });
+}
+
+function scheduleSave() {
+  $("#save-status").textContent = "Zapisywanie...";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveActiveNote, 350);
+}
+
+$("#new-note").addEventListener("click", () => {
+  const note = { id: String(Date.now()), title: "Nowa notatka", body: "", updated: Date.now() };
+  notes.unshift(note);
+  activeNoteId = note.id;
+  storage.set("oyl-notes", notes);
+  renderNotes();
+  $("#note-title").select();
+});
+$("#note-title").addEventListener("input", scheduleSave);
+$("#note-body").addEventListener("input", scheduleSave);
+
+let links = storage.get("oyl-links", []);
+
+function normalizedUrl(value) {
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : "";
+  } catch { return ""; }
+}
+
+function renderLinks() {
+  const grid = $("#links-grid");
+  grid.replaceChildren();
+  if (!links.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Nie masz jeszcze zapisanych linków.";
+    grid.appendChild(empty);
+    return;
+  }
+  links.forEach((link, index) => {
+    const card = document.createElement("article");
+    card.className = "link-card";
+    card.innerHTML = `<a></a><span></span><button class="delete-link" type="button" aria-label="Usuń link">×</button>`;
+    const title = card.querySelector("a");
+    title.textContent = link.name;
+    title.href = link.url;
+    title.target = "_blank";
+    title.rel = "noopener noreferrer";
+    card.querySelector("span").textContent = link.url;
+    card.querySelector("button").addEventListener("click", (event) => {
+      links.splice(index, 1);
+      storage.set("oyl-links", links);
+      renderLinks();
+    });
+    grid.appendChild(card);
+  });
+}
+
+$("#link-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = $("#link-name").value.trim();
+  const url = normalizedUrl($("#link-url").value.trim());
+  if (!name || !url) {
+    $("#link-url").setCustomValidity("Wpisz poprawny adres rozpoczynający się od http:// lub https://");
+    $("#link-url").reportValidity();
+    return;
+  }
+  $("#link-url").setCustomValidity("");
+  links.unshift({ name, url });
+  storage.set("oyl-links", links);
+  event.currentTarget.reset();
+  renderLinks();
+});
+$("#link-url").addEventListener("input", () => $("#link-url").setCustomValidity(""));
+
+let vaultKey = null;
+let vaultEntries = [];
+
+const vaultStorageKey = "oyl-password-vault";
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+async function deriveVaultKey(password, salt) {
+  const encoder = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 250000, hash: "SHA-256" },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+async function encryptVault(entries, key) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(JSON.stringify(entries));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
+  return { iv: bytesToBase64(iv), data: bytesToBase64(new Uint8Array(encrypted)) };
+}
+
+async function decryptVault(encrypted, key) {
+  const decrypted = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: base64ToBytes(encrypted.iv) },
+    key,
+    base64ToBytes(encrypted.data)
+  );
+  return JSON.parse(new TextDecoder().decode(decrypted));
+}
+
+async function saveVault() {
+  const vault = storage.get(vaultStorageKey, null);
+  const encrypted = await encryptVault(vaultEntries, vaultKey);
+  storage.set(vaultStorageKey, { ...vault, iv: encrypted.iv, data: encrypted.data });
+}
+
+function lockVault() {
+  vaultKey = null;
+  vaultEntries = [];
+  $("#vault-lock").hidden = false;
+  $("#vault-content").hidden = true;
+  $("#vault-master-password").value = "";
+  $("#password-form").hidden = true;
+  initVaultLock();
+}
+
+function initVaultLock() {
+  const exists = Boolean(storage.get(vaultStorageKey, null));
+  $("#vault-lock-title").textContent = exists ? "Odblokuj magazyn" : "Zabezpiecz magazyn";
+  $("#vault-lock-copy").textContent = exists
+    ? "Wpisz hasło główne, aby uzyskać dostęp."
+    : "Utwórz hasło główne. To hasło nie może zostać odzyskane.";
+  $("#vault-unlock-form button").textContent = exists ? "Odblokuj" : "Utwórz magazyn";
+  $("#vault-master-password").autocomplete = exists ? "current-password" : "new-password";
+  $("#vault-status").textContent = "";
+}
+
+function renderPasswords() {
+  const list = $("#password-list");
+  list.replaceChildren();
+  if (!vaultEntries.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "Magazyn jest pusty. Dodaj pierwsze hasło.";
+    list.appendChild(empty);
+    return;
+  }
+
+  vaultEntries.forEach((entry) => {
+    const card = document.createElement("div");
+    card.className = "password-card";
+    card.innerHTML = `
+      <div><strong></strong><small></small></div>
+      <div>
+        <small class="password-value">••••••••</small>
+        <br><small></small>
+      </div>
+      <div class="password-card-actions">
+        <button type="button" data-action="reveal">Pokaż</button>
+        <button type="button" data-action="copy">Kopiuj</button>
+        <button type="button" data-action="delete">Usuń</button>
+      </div>`;
+    card.querySelector("strong").textContent = entry.name;
+    card.querySelector(":scope > div:first-child small").textContent = entry.username || "Brak loginu";
+    const value = card.querySelector(".password-value");
+    value.textContent = "••••••••";
+    card.querySelector(":scope > div:nth-child(2) > small:last-child").textContent = entry.url || entry.notes || "";
+
+    card.querySelector('[data-action="reveal"]').addEventListener("click", (event) => {
+      if (value.textContent === "••••••••") {
+        value.textContent = entry.password;
+        event.currentTarget.textContent = "Ukryj";
+      } else {
+        value.textContent = "••••••••";
+        event.currentTarget.textContent = "Pokaż";
+      }
+    });
+    card.querySelector('[data-action="copy"]').addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(entry.password);
+        $("#vault-content-status").textContent = "Hasło skopiowane.";
+      } catch {
+        $("#vault-content-status").textContent = "Nie udało się skopiować hasła.";
+      }
+    });
+    card.querySelector('[data-action="delete"]').addEventListener("click", async () => {
+      if (!window.confirm(`Usunąć „${entry.name}”?`)) return;
+      vaultEntries = vaultEntries.filter((item) => item.id !== entry.id);
+      await saveVault();
+      renderPasswords();
+    });
+    list.appendChild(card);
+  });
+}
+
+$("#vault-unlock-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const password = $("#vault-master-password").value;
+  if (password.length < 8) {
+    $("#vault-status").textContent = "Hasło główne musi mieć co najmniej 8 znaków.";
+    return;
+  }
+  if (!window.crypto || !crypto.subtle) {
+    $("#vault-status").textContent = "Ten magazyn wymaga lokalnego serwera lub połączenia HTTPS.";
+    return;
+  }
+
+  const existing = storage.get(vaultStorageKey, null);
+  try {
+    if (!existing) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      vaultKey = await deriveVaultKey(password, salt);
+      vaultEntries = [];
+      const encrypted = await encryptVault(vaultEntries, vaultKey);
+      storage.set(vaultStorageKey, { salt: bytesToBase64(salt), iv: encrypted.iv, data: encrypted.data });
+    } else {
+      vaultKey = await deriveVaultKey(password, base64ToBytes(existing.salt));
+      vaultEntries = await decryptVault(existing, vaultKey);
+    }
+    $("#vault-lock").hidden = true;
+    $("#vault-content").hidden = false;
+    $("#vault-status").textContent = "";
+    renderPasswords();
+  } catch {
+    vaultKey = null;
+    $("#vault-status").textContent = "Nieprawidłowe hasło główne.";
+  }
+});
+
+$("#vault-lock-button").addEventListener("click", lockVault);
+$("#vault-add-button").addEventListener("click", () => {
+  $("#password-form").reset();
+  $("#password-form").hidden = false;
+  $("#password-name").focus();
+});
+$("#password-cancel").addEventListener("click", () => { $("#password-form").hidden = true; });
+
+$("#password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  vaultEntries.unshift({
+    id: String(Date.now()),
+    name: $("#password-name").value.trim(),
+    username: $("#password-username").value.trim(),
+    password: $("#password-secret").value,
+    url: $("#password-url").value.trim(),
+    notes: $("#password-notes").value.trim()
+  });
+  await saveVault();
+  event.currentTarget.reset();
+  event.currentTarget.hidden = true;
+  renderPasswords();
+});
+
+$("#logout-button").addEventListener("click", () => {
+  sessionStorage.removeItem(appSessionKey);
+  lockVault();
+  showLogin();
+  setLoginMode("login");
+});
+
+$$(".nav-item").forEach((button) => {
+  button.addEventListener("click", () => {
+    $$(".nav-item").forEach((item) => item.classList.remove("active"));
+    button.classList.add("active");
+    $$(".view").forEach((view) => view.classList.remove("active"));
+    $(`#${button.dataset.view}-view`).classList.add("active");
+    const titles = { calendar: "Twój kalendarz", notes: "Twój notatnik", links: "Twoja biblioteka", passwords: "Twój magazyn haseł" };
+    $("#page-title").textContent = titles[button.dataset.view];
+  });
+});
+
+renderCalendar();
+renderNotes();
+renderLinks();
+initVaultLock();
+initAppAuth();
