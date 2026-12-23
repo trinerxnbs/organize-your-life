@@ -90,7 +90,7 @@ SET search_path = extensions, pg_catalog
 AS $$
 DECLARE
   base_username text;
-  username text;
+  candidate_username text;
   suffix integer := 0;
 BEGIN
   base_username := lower(coalesce(
@@ -100,23 +100,25 @@ BEGIN
   ));
   base_username := regexp_replace(base_username, '[^a-z0-9_-]', '-', 'g');
   base_username := left(nullif(base_username, ''), 55);
-  username := base_username;
+  candidate_username := base_username;
 
-  WHILE EXISTS (SELECT 1 FROM public.profiles p WHERE p.username = username) LOOP
+  WHILE EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    WHERE p.username = candidate_username
+  ) LOOP
     suffix := suffix + 1;
-    username := left(base_username, 45) || '-' || suffix;
+    candidate_username := left(base_username, 45) || '-' || suffix;
   END LOOP;
 
   INSERT INTO public.profiles (id, username, display_name, email)
   VALUES (
     NEW.id,
-    username,
+    candidate_username,
     coalesce(NEW.raw_user_meta_data->>'display_name', base_username),
     NEW.email
   )
-  ON CONFLICT (id) DO UPDATE
-  SET email = EXCLUDED.email,
-      display_name = coalesce(profiles.display_name, EXCLUDED.display_name);
+  ON CONFLICT (id) DO NOTHING;
   RETURN NEW;
 END;
 $$;
@@ -143,6 +145,11 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
 AFTER INSERT ON auth.users
 FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
+
+-- Diagnostics:
+-- auth.users and public.profiles should contain matching rows after signup.
+-- If an auth user exists without a profile, inspect Postgres Logs for
+-- public.handle_new_auth_user errors.
 
 CREATE OR REPLACE FUNCTION public.is_org_member(target_organization_id uuid)
 RETURNS boolean
