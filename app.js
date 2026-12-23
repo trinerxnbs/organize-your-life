@@ -96,7 +96,7 @@ $("#app-login-form").addEventListener("submit", async (event) => {
   $("#login-submit").disabled = true;
   try {
     if (appLoginMode === "register") {
-      const syntheticEmail = `${encodeURIComponent(safeUsername)}@users.organize-your-life.invalid`;
+      const syntheticEmail = `${safeUsername}@example.com`;
       const { error } = await supabaseClient.auth.signUp({
         email: syntheticEmail,
         password,
@@ -109,7 +109,7 @@ $("#app-login-form").addEventListener("submit", async (event) => {
         showApp();
       } else {
         $("#login-status").textContent =
-          "Konto nie zostało od razu zalogowane. Wyłącz potwierdzanie e-mail w Supabase Auth dla kont użytkownika.";
+          "Konto zostało utworzone, ale wymaga potwierdzenia lub brak sesji. W Supabase: Authentication → Providers → Email wyłącz Confirm email, a następnie zaloguj się nazwą użytkownika.";
         setLoginMode("login");
       }
     } else {

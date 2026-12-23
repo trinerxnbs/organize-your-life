@@ -3,7 +3,7 @@
 -- Supabase Auth manages authentication and login sessions.
 -- pgcrypto is referenced by search_path rather than public.
 -- Username-only registration in the frontend uses a hidden synthetic
--- <username>@users.organize-your-life.invalid address for Supabase Auth.
+-- <username>@example.com address for Supabase Auth.
 -- Disable "Confirm email" in Supabase Authentication settings; no real inbox
 -- exists for synthetic addresses.
 
