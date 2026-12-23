@@ -115,12 +115,20 @@
           <h2 id="selected-date"></h2>
           <form id="event-form" class="event-form">
             <input id="event-title" type="text" maxlength="80" placeholder="Dodaj wydarzenie..." required>
-            <select id="event-participants" multiple size="2" aria-label="Dodaj osoby do wydarzenia">
-              <option value="" disabled>Znajomi (opcjonalnie)</option>
-            </select>
+            <div class="event-participant-picker" id="event-participant-picker">
+              <button class="participant-picker-toggle" id="participant-picker-toggle" type="button" aria-label="Dodaj znajomych" title="Dodaj znajomych" aria-expanded="false">
+                <img src="assets/add-friend.png" alt="" aria-hidden="true">
+                <span class="participant-toggle-status" aria-hidden="true"></span>
+              </button>
+              <div class="participant-picker-menu" id="participant-picker-menu" hidden>
+                <input id="participant-search" type="search" placeholder="Szukaj znajomego..." autocomplete="off">
+                <div id="event-participant-options" class="participant-options"></div>
+              </div>
+            </div>
             <button type="submit" aria-label="Dodaj wydarzenie">+</button>
           </form>
           <div id="event-list" class="event-list"></div>
+          <div id="event-status" class="vault-status" role="status"></div>
         </aside>
       </section>
 

@@ -502,6 +502,27 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.delete_calendar_event(uuid) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.remove_calendar_event_share(p_event_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  removed_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+
+  DELETE FROM public.calendar_event_shares
+  WHERE event_id = p_event_id AND user_id = auth.uid();
+  GET DIAGNOSTICS removed_count = ROW_COUNT;
+
+  RETURN CASE WHEN removed_count > 0 THEN 'removed' ELSE 'not_found' END;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.remove_calendar_event_share(uuid) TO authenticated;
+
 ALTER TABLE public.calendar_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.calendar_event_shares ENABLE ROW LEVEL SECURITY;
 
@@ -521,6 +542,11 @@ USING (
     WHERE e.id = event_id AND e.owner_id = auth.uid()
   )
 );
+
+DROP POLICY IF EXISTS calendar_event_shares_participant_delete ON public.calendar_event_shares;
+CREATE POLICY calendar_event_shares_participant_delete ON public.calendar_event_shares
+FOR DELETE TO authenticated
+USING (user_id = auth.uid());
 
 -- Refresh PostgREST schema cache after changing friendship RPC signatures.
 NOTIFY pgrst, 'reload schema';

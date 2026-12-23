@@ -328,6 +328,67 @@ h1 { font-size: 32px; }
   padding: 4px;
   font-size: 11px;
 }
+.event-participant-picker { position: relative; min-width: 34px; }
+.participant-picker-toggle {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: block;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.participant-picker-toggle img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+.participant-picker-toggle:hover { filter: brightness(.96); }
+.participant-picker-toggle:active { transform: translate(1px, 1px); }
+.participant-toggle-status {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-color, #ee5f2f);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.participant-toggle-status:empty { display: none; }
+.participant-picker-menu {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  top: calc(100% + 4px);
+  width: 230px;
+  border: 2px solid #315b8a;
+  background: #fff;
+  box-shadow: 3px 3px 0 #9aa5b3;
+  padding: 7px;
+}
+.participant-picker-menu input {
+  width: 100%;
+  border: 1px solid #777;
+  padding: 7px;
+  margin-bottom: 6px;
+}
+.participant-options { display: grid; gap: 3px; max-height: 150px; overflow-y: auto; }
+.participant-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.participant-option:hover { background: #dcecff; }
+.participant-option input { accent-color: var(--accent-color, #ee5f2f); }
 .event-form input:focus { border-color: var(--blue); }
 .event-form button {
   width: 36px; border: 0; border-radius: 7px;

@@ -18,16 +18,21 @@ const supabaseClient = supabaseConfig && window.supabase
 function showApp() {
   $("#app-login").hidden = true;
   $("#app-shell").hidden = false;
-  refreshSharedCalendar();
-  refreshEventParticipants();
-  const user = supabaseClient ? supabaseClient.auth.getUser().then(({ data }) => data.user) : null;
-  if (user) {
-    user.then((account) => {
-      $("#account-name-label").textContent =
-        account?.user_metadata?.display_name ||
-        account?.user_metadata?.username ||
-        account?.email ||
-        "";
+  if (supabaseClient) {
+    supabaseClient.auth.getUser().then(({ data }) => {
+      const account = data.user;
+      if (account) {
+        currentUserId = account.id;
+        events = storage.get(`oyl-events:${account.id}`, {});
+        $("#account-name-label").textContent =
+          account?.user_metadata?.display_name ||
+          account?.user_metadata?.username ||
+          account?.email ||
+          "";
+        refreshSharedCalendar();
+        refreshEventParticipants();
+        renderCalendar();
+      }
     });
   }
 }
@@ -139,6 +144,7 @@ const today = new Date();
 let calendarDate = new Date(today.getFullYear(), today.getMonth(), 1);
 let selectedDate = dateKey(today);
 let events = storage.get("oyl-events", {});
+let currentUserId = null;
 let sharedEvents = [];
 
 async function refreshSharedCalendar() {
@@ -153,15 +159,47 @@ async function refreshSharedCalendar() {
 async function refreshEventParticipants() {
   if (!supabaseClient) return;
   const { data } = await supabaseClient.rpc("get_my_friendships");
-  const select = $("#event-participants");
-  select.querySelectorAll("option:not([disabled])").forEach((option) => option.remove());
+  const options = $("#event-participant-options");
+  options.replaceChildren();
   (data || []).filter((friend) => friend.status === "accepted").forEach((friend) => {
-    const option = document.createElement("option");
-    option.value = friend.other_user_id;
-    option.textContent = friend.username;
-    select.appendChild(option);
+    const label = document.createElement("label");
+    label.className = "participant-option";
+    label.innerHTML = `<input type="checkbox" value=""> <span></span>`;
+    label.querySelector("input").value = friend.other_user_id;
+    label.querySelector("span").textContent = friend.username;
+    options.appendChild(label);
   });
+  updateParticipantToggle();
 }
+
+function updateParticipantToggle() {
+  const checked = [...document.querySelectorAll("#event-participant-options input:checked")];
+  const status = $("#participant-picker-toggle .participant-toggle-status");
+  status.textContent = checked.length ? String(checked.length) : "";
+}
+
+$("#participant-picker-toggle").addEventListener("click", () => {
+  const menu = $("#participant-picker-menu");
+  menu.hidden = !menu.hidden;
+  $("#participant-picker-toggle").setAttribute("aria-expanded", String(!menu.hidden));
+  if (!menu.hidden) $("#participant-search").focus();
+});
+
+$("#participant-search").addEventListener("input", (event) => {
+  const query = event.target.value.trim().toLowerCase();
+  document.querySelectorAll(".participant-option").forEach((option) => {
+    option.hidden = !option.textContent.toLowerCase().includes(query);
+  });
+});
+
+$("#event-participant-options").addEventListener("change", updateParticipantToggle);
+
+document.addEventListener("click", (event) => {
+  if (!$("#event-participant-picker").contains(event.target)) {
+    $("#participant-picker-menu").hidden = true;
+    $("#participant-picker-toggle").setAttribute("aria-expanded", "false");
+  }
+});
 
 function dateKey(date) {
   const year = date.getFullYear();
@@ -282,15 +320,38 @@ function renderSelectedDate() {
           const localIndex = events[selectedDate].findIndex((title) => title === event.title);
           if (localIndex >= 0) events[selectedDate].splice(localIndex, 1);
           if (!events[selectedDate].length) delete events[selectedDate];
-          storage.set("oyl-events", events);
+          storage.set(currentUserId ? `oyl-events:${currentUserId}` : "oyl-events", events);
           renderCalendar();
         }
       });
       item.appendChild(deleteButton);
     } else if (event.shared) {
-      const readonlyLabel = document.createElement("small");
-      readonlyLabel.textContent = "tylko odczyt";
-      item.appendChild(readonlyLabel);
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.setAttribute("aria-label", "Usuń wydarzenie tylko u siebie");
+      deleteButton.title = "Usuń tylko u siebie";
+      deleteButton.textContent = "×";
+      deleteButton.addEventListener("click", async () => {
+        deleteButton.disabled = true;
+        $("#event-status").textContent = "";
+        let { error } = await supabaseClient.rpc("remove_calendar_event_share", { p_event_id: event.id });
+        if (error) {
+          const fallback = await supabaseClient
+            .from("calendar_event_shares")
+            .delete()
+            .eq("event_id", event.id)
+            .eq("user_id", currentUserId);
+          error = fallback.error;
+        }
+        if (error) {
+          $("#event-status").textContent = `Nie udało się usunąć wydarzenia: ${error.message}`;
+          deleteButton.disabled = false;
+          return;
+        }
+        await refreshSharedCalendar();
+        renderSelectedDate();
+      });
+      item.appendChild(deleteButton);
     }
     list.appendChild(item);
   });
@@ -315,9 +376,9 @@ $("#event-form").addEventListener("submit", async (event) => {
   const title = input.value.trim();
   if (!title) return;
   events[selectedDate] = [...(events[selectedDate] || []), title];
-  storage.set("oyl-events", events);
-  const participantIds = [...$("#event-participants").selectedOptions]
-    .map((option) => option.value)
+  storage.set(currentUserId ? `oyl-events:${currentUserId}` : "oyl-events", events);
+  const participantIds = [...document.querySelectorAll("#event-participant-options input:checked")]
+    .map((checkbox) => checkbox.value)
     .filter(Boolean);
   if (supabaseClient && participantIds.length) {
     await supabaseClient.rpc("create_calendar_event", {
@@ -327,7 +388,12 @@ $("#event-form").addEventListener("submit", async (event) => {
     });
   }
   input.value = "";
-  $("#event-participants").selectedIndex = -1;
+  document.querySelectorAll("#event-participant-options input").forEach((checkbox) => {
+    checkbox.checked = false;
+  });
+  $("#participant-search").value = "";
+  document.querySelectorAll(".participant-option").forEach((option) => { option.hidden = false; });
+  updateParticipantToggle();
   await refreshSharedCalendar();
 });
 
