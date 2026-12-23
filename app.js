@@ -701,6 +701,56 @@ async function renderFriends() {
         await renderFriends();
       });
       card.querySelector(".friend-card-actions").appendChild(acceptButton);
+
+      const rejectButton = document.createElement("button");
+      rejectButton.type = "button";
+      rejectButton.className = "secondary-button";
+      rejectButton.textContent = "Odrzuć";
+      rejectButton.addEventListener("click", async () => {
+        rejectButton.disabled = true;
+        const { data: result, error } =
+          await supabaseClient.rpc("reject_friend_request", { p_friendship_id: friend.id });
+        if (error) {
+          $("#friend-status").textContent = error.message;
+          $("#friend-status").className = "vault-status friend-status-error";
+          rejectButton.disabled = false;
+          return;
+        }
+        $("#friend-status").textContent =
+          result === "rejected" ? "Zaproszenie zostało odrzucone." : "Nie udało się odrzucić zaproszenia.";
+        $("#friend-status").className =
+          result === "rejected"
+            ? "vault-status friend-status-success"
+            : "vault-status friend-status-error";
+        await renderFriends();
+      });
+      card.querySelector(".friend-card-actions").appendChild(rejectButton);
+    }
+
+    if (friend.status === "pending" && friend.direction === "outgoing") {
+      const cancelButton = document.createElement("button");
+      cancelButton.type = "button";
+      cancelButton.className = "secondary-button";
+      cancelButton.textContent = "Anuluj zaproszenie";
+      cancelButton.addEventListener("click", async () => {
+        cancelButton.disabled = true;
+        const { data: result, error } =
+          await supabaseClient.rpc("cancel_friend_request", { p_friendship_id: friend.id });
+        if (error) {
+          $("#friend-status").textContent = error.message;
+          $("#friend-status").className = "vault-status friend-status-error";
+          cancelButton.disabled = false;
+          return;
+        }
+        $("#friend-status").textContent =
+          result === "cancelled" ? "Zaproszenie zostało anulowane." : "Nie udało się anulować zaproszenia.";
+        $("#friend-status").className =
+          result === "cancelled"
+            ? "vault-status friend-status-success"
+            : "vault-status friend-status-error";
+        await renderFriends();
+      });
+      card.querySelector(".friend-card-actions").appendChild(cancelButton);
     }
     $("#friends-list").appendChild(card);
   });

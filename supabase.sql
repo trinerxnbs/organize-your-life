@@ -309,6 +309,62 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.accept_friend_request(uuid) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.cancel_friend_request(p_friendship_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  DELETE FROM public.friendships f
+  WHERE f.id = p_friendship_id
+    AND f.requester_id = auth.uid()
+    AND f.status = 'pending';
+
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  IF deleted_count = 0 THEN
+    RETURN 'not_found';
+  END IF;
+  RETURN 'cancelled';
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.cancel_friend_request(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.reject_friend_request(p_friendship_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  DELETE FROM public.friendships f
+  WHERE f.id = p_friendship_id
+    AND f.addressee_id = auth.uid()
+    AND f.status = 'pending';
+
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  IF deleted_count = 0 THEN
+    RETURN 'not_found';
+  END IF;
+  RETURN 'rejected';
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.reject_friend_request(uuid) TO authenticated;
+
 DROP POLICY IF EXISTS friendships_participant_select ON public.friendships;
 CREATE POLICY friendships_participant_select ON public.friendships
 FOR SELECT TO authenticated

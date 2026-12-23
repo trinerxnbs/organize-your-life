@@ -469,9 +469,12 @@ h1 { font-size: 32px; }
 .friend-card-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
 }
-.friend-add-button { white-space: nowrap; }
+.friend-add-button,
+.friend-card-actions .secondary-button { white-space: nowrap; }
 .password-card {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) 1fr auto;
