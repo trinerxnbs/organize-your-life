@@ -365,6 +365,9 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.reject_friend_request(uuid) TO authenticated;
 
+-- Refresh PostgREST schema cache after changing friendship RPC signatures.
+NOTIFY pgrst, 'reload schema';
+
 DROP POLICY IF EXISTS friendships_participant_select ON public.friendships;
 CREATE POLICY friendships_participant_select ON public.friendships
 FOR SELECT TO authenticated
