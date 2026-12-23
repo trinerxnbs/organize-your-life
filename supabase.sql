@@ -393,6 +393,135 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.remove_friend(uuid) TO authenticated;
 
+CREATE TABLE IF NOT EXISTS public.calendar_events (
+  id uuid PRIMARY KEY DEFAULT extensions.gen_random_uuid(),
+  owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  event_date date NOT NULL,
+  title text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.calendar_event_shares (
+  event_id uuid NOT NULL REFERENCES public.calendar_events(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (event_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS calendar_events_owner_date_idx
+  ON public.calendar_events(owner_id, event_date);
+CREATE INDEX IF NOT EXISTS calendar_event_shares_user_idx
+  ON public.calendar_event_shares(user_id);
+
+CREATE OR REPLACE FUNCTION public.create_calendar_event(
+  p_event_date date,
+  p_title text,
+  p_participant_ids uuid[] DEFAULT '{}'
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  event_id uuid;
+  participant_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+  IF btrim(p_title) = '' THEN RAISE EXCEPTION 'Title is required'; END IF;
+
+  INSERT INTO public.calendar_events(owner_id, event_date, title)
+  VALUES (auth.uid(), p_event_date, btrim(p_title))
+  RETURNING id INTO event_id;
+
+  FOREACH participant_id IN ARRAY coalesce(p_participant_ids, ARRAY[]::uuid[])
+  LOOP
+    IF participant_id <> auth.uid()
+       AND EXISTS (
+         SELECT 1 FROM public.friendships f
+         WHERE f.status = 'accepted'
+           AND ((f.requester_id = auth.uid() AND f.addressee_id = participant_id)
+             OR (f.addressee_id = auth.uid() AND f.requester_id = participant_id))
+       )
+    THEN
+      INSERT INTO public.calendar_event_shares(event_id, user_id)
+      VALUES (event_id, participant_id)
+      ON CONFLICT DO NOTHING;
+    END IF;
+  END LOOP;
+
+  RETURN event_id;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.create_calendar_event(date, text, uuid[]) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_visible_calendar_events()
+RETURNS TABLE(
+  id uuid,
+  event_date date,
+  title text,
+  owner_id uuid,
+  is_owner boolean,
+  owner_username text
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+  SELECT e.id, e.event_date, e.title, e.owner_id,
+         e.owner_id = auth.uid(),
+         p.username
+  FROM public.calendar_events e
+  JOIN public.profiles p ON p.id = e.owner_id
+  WHERE e.owner_id = auth.uid()
+     OR EXISTS (
+       SELECT 1 FROM public.calendar_event_shares s
+       WHERE s.event_id = e.id AND s.user_id = auth.uid()
+     );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_visible_calendar_events() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.delete_calendar_event(p_event_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  deleted_count integer;
+BEGIN
+  DELETE FROM public.calendar_events
+  WHERE id = p_event_id AND owner_id = auth.uid();
+  GET DIAGNOSTICS deleted_count = ROW_COUNT;
+  RETURN CASE WHEN deleted_count > 0 THEN 'deleted' ELSE 'not_found' END;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.delete_calendar_event(uuid) TO authenticated;
+
+ALTER TABLE public.calendar_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.calendar_event_shares ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS calendar_events_owner_all ON public.calendar_events;
+CREATE POLICY calendar_events_owner_all ON public.calendar_events
+FOR ALL TO authenticated
+USING (owner_id = auth.uid())
+WITH CHECK (owner_id = auth.uid());
+
+DROP POLICY IF EXISTS calendar_event_shares_participant_select ON public.calendar_event_shares;
+CREATE POLICY calendar_event_shares_participant_select ON public.calendar_event_shares
+FOR SELECT TO authenticated
+USING (
+  user_id = auth.uid()
+  OR EXISTS (
+    SELECT 1 FROM public.calendar_events e
+    WHERE e.id = event_id AND e.owner_id = auth.uid()
+  )
+);
+
 -- Refresh PostgREST schema cache after changing friendship RPC signatures.
 NOTIFY pgrst, 'reload schema';
 

@@ -18,6 +18,8 @@ const supabaseClient = supabaseConfig && window.supabase
 function showApp() {
   $("#app-login").hidden = true;
   $("#app-shell").hidden = false;
+  refreshSharedCalendar();
+  refreshEventParticipants();
   const user = supabaseClient ? supabaseClient.auth.getUser().then(({ data }) => data.user) : null;
   if (user) {
     user.then((account) => {
@@ -137,6 +139,29 @@ const today = new Date();
 let calendarDate = new Date(today.getFullYear(), today.getMonth(), 1);
 let selectedDate = dateKey(today);
 let events = storage.get("oyl-events", {});
+let sharedEvents = [];
+
+async function refreshSharedCalendar() {
+  if (!supabaseClient) return;
+  const { data, error } = await supabaseClient.rpc("get_visible_calendar_events");
+  if (!error) {
+    sharedEvents = data || [];
+    renderCalendar();
+  }
+}
+
+async function refreshEventParticipants() {
+  if (!supabaseClient) return;
+  const { data } = await supabaseClient.rpc("get_my_friendships");
+  const select = $("#event-participants");
+  select.querySelectorAll("option:not([disabled])").forEach((option) => option.remove());
+  (data || []).filter((friend) => friend.status === "accepted").forEach((friend) => {
+    const option = document.createElement("option");
+    option.value = friend.other_user_id;
+    option.textContent = friend.username;
+    select.appendChild(option);
+  });
+}
 
 function dateKey(date) {
   const year = date.getFullYear();
@@ -178,10 +203,23 @@ function renderCalendar() {
     if (key === selectedDate) day.classList.add("selected");
     day.dataset.date = key;
     day.innerHTML = `<span class="day-number">${date.getDate()}</span>`;
-    (events[key] || []).slice(0, 2).forEach((event) => {
+    const visibleEvents = [
+      ...(events[key] || []).map((title) => ({ title })),
+      ...sharedEvents.filter((event) => event.event_date === key).map((event) => ({
+        title: event.title,
+        owner: event.is_owner ? "" : event.owner_username,
+        isOwner: event.is_owner
+      }))
+    ].filter((event, index, all) =>
+      all.findIndex((other) =>
+        other.title === event.title &&
+        (other.owner || "") === (event.owner || "")
+      ) === index
+    ).slice(0, 2);
+    visibleEvents.forEach((event) => {
       const dot = document.createElement("span");
       dot.className = "event-dot";
-      dot.textContent = event;
+      dot.textContent = event.isOwner === false ? `${event.title} · ${event.owner}` : event.title;
       day.appendChild(dot);
     });
     day.addEventListener("click", () => selectDate(key));
@@ -203,7 +241,21 @@ function renderSelectedDate() {
   $("#selected-date").textContent = formatPolishDate(parseKey(selectedDate));
   const list = $("#event-list");
   list.replaceChildren();
-  const dayEvents = events[selectedDate] || [];
+  const dayEvents = [
+    ...(events[selectedDate] || []).map((title) => ({ title, local: true })),
+    ...sharedEvents.filter((event) => event.event_date === selectedDate).map((event) => ({
+      id: event.id,
+      title: event.title,
+      owner: event.is_owner ? "" : event.owner_username,
+      isOwner: event.is_owner,
+      shared: true
+    }))
+  ].filter((event, index, all) =>
+    all.findIndex((other) =>
+      other.title === event.title &&
+      (other.owner || "") === (event.owner || "")
+    ) === index
+  );
   if (!dayEvents.length) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
@@ -214,14 +266,32 @@ function renderSelectedDate() {
   dayEvents.forEach((event, index) => {
     const item = document.createElement("div");
     item.className = "event-item";
-    item.innerHTML = `<span></span><button type="button" aria-label="Usuń wydarzenie">×</button>`;
-    item.querySelector("span").textContent = event;
-    item.querySelector("button").addEventListener("click", () => {
-      events[selectedDate].splice(index, 1);
-      if (!events[selectedDate].length) delete events[selectedDate];
-      storage.set("oyl-events", events);
-      renderCalendar();
-    });
+    item.innerHTML = `<span></span>`;
+    item.querySelector("span").textContent =
+      event.shared && !event.isOwner ? `${event.title} · od ${event.owner}` : event.title;
+    if (event.local || (event.shared && event.isOwner)) {
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.setAttribute("aria-label", "Usuń wydarzenie");
+      deleteButton.textContent = "×";
+      deleteButton.addEventListener("click", async () => {
+        if (event.shared) {
+          await supabaseClient.rpc("delete_calendar_event", { p_event_id: event.id });
+          await refreshSharedCalendar();
+        } else {
+          const localIndex = events[selectedDate].findIndex((title) => title === event.title);
+          if (localIndex >= 0) events[selectedDate].splice(localIndex, 1);
+          if (!events[selectedDate].length) delete events[selectedDate];
+          storage.set("oyl-events", events);
+          renderCalendar();
+        }
+      });
+      item.appendChild(deleteButton);
+    } else if (event.shared) {
+      const readonlyLabel = document.createElement("small");
+      readonlyLabel.textContent = "tylko odczyt";
+      item.appendChild(readonlyLabel);
+    }
     list.appendChild(item);
   });
 }
@@ -239,15 +309,26 @@ $("#today-button").addEventListener("click", () => {
   selectedDate = dateKey(today);
   renderCalendar();
 });
-$("#event-form").addEventListener("submit", (event) => {
+$("#event-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = $("#event-title");
   const title = input.value.trim();
   if (!title) return;
   events[selectedDate] = [...(events[selectedDate] || []), title];
   storage.set("oyl-events", events);
+  const participantIds = [...$("#event-participants").selectedOptions]
+    .map((option) => option.value)
+    .filter(Boolean);
+  if (supabaseClient && participantIds.length) {
+    await supabaseClient.rpc("create_calendar_event", {
+      p_event_date: selectedDate,
+      p_title: title,
+      p_participant_ids: participantIds
+    });
+  }
   input.value = "";
-  renderCalendar();
+  $("#event-participants").selectedIndex = -1;
+  await refreshSharedCalendar();
 });
 
 let notes = storage.get("oyl-notes", []);
@@ -666,18 +747,19 @@ async function renderFriends() {
     return;
   }
   data.forEach((friend) => {
+    const friendshipStatus = String(friend.status || "").trim().toLowerCase();
     const card = document.createElement("div");
     card.className = "friend-card";
     card.innerHTML = `<div><strong></strong><br><small></small></div><div class="friend-card-actions"><small></small></div>`;
     card.querySelector("strong").textContent = friend.username;
     card.querySelector("div small").textContent = friend.display_name || "";
     const statusText = card.querySelector(".friend-card-actions small");
-    statusText.textContent = friend.status === "accepted"
+    statusText.textContent = friendshipStatus === "accepted"
       ? "Znajomy"
       : friend.direction === "incoming"
         ? "Zaproszenie otrzymane"
         : "Oczekuje";
-    if (friend.status === "pending" && friend.direction === "incoming") {
+    if (friendshipStatus === "pending" && friend.direction === "incoming") {
       const acceptButton = document.createElement("button");
       acceptButton.type = "button";
       acceptButton.className = "secondary-button friend-add-button";
@@ -727,7 +809,7 @@ async function renderFriends() {
       card.querySelector(".friend-card-actions").appendChild(rejectButton);
     }
 
-    if (friend.status === "pending" && friend.direction === "outgoing") {
+    if (friendshipStatus === "pending" && friend.direction === "outgoing") {
       const cancelButton = document.createElement("button");
       cancelButton.type = "button";
       cancelButton.className = "secondary-button";
@@ -753,7 +835,7 @@ async function renderFriends() {
       card.querySelector(".friend-card-actions").appendChild(cancelButton);
     }
 
-    if (friend.status === "accepted") {
+    if (friendshipStatus === "accepted") {
       const removeButton = document.createElement("button");
       removeButton.type = "button";
       removeButton.className = "secondary-button";
@@ -818,6 +900,7 @@ $("#friend-form").addEventListener("submit", async (event) => {
 });
 
 document.querySelector('[data-view="friends"]')?.addEventListener("click", renderFriends);
+document.querySelector('[data-view="friends"]')?.addEventListener("click", refreshEventParticipants);
 
 renderCalendar();
 renderNotes();

@@ -221,6 +221,9 @@ h1 { font-size: 32px; }
 .view { display: none; }
 .view.active { display: grid; }
 #calendar-view.active { grid-template-columns: minmax(560px, 1fr) 280px; gap: 22px; }
+#friends-view.active,
+#links-view.active,
+#passwords-view.active { display: block; }
 
 .calendar-card, .day-panel, .notes-layout, .links-header {
   background: var(--paper);
@@ -317,6 +320,13 @@ h1 { font-size: 32px; }
   border: 1px solid var(--line); border-radius: 7px;
   padding: 9px 10px;
   outline: none;
+}
+.event-form select {
+  max-width: 105px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px;
+  font-size: 11px;
 }
 .event-form input:focus { border-color: var(--blue); }
 .event-form button {

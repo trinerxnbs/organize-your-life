@@ -115,6 +115,9 @@
           <h2 id="selected-date"></h2>
           <form id="event-form" class="event-form">
             <input id="event-title" type="text" maxlength="80" placeholder="Dodaj wydarzenie..." required>
+            <select id="event-participants" multiple size="2" aria-label="Dodaj osoby do wydarzenia">
+              <option value="" disabled>Znajomi (opcjonalnie)</option>
+            </select>
             <button type="submit" aria-label="Dodaj wydarzenie">+</button>
           </form>
           <div id="event-list" class="event-list"></div>
