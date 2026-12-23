@@ -58,6 +58,10 @@
           <span class="nav-icon" aria-hidden="true">◇</span>
           <span class="nav-label">Hasła</span>
         </button>
+        <button class="nav-item" type="button" data-view="friends">
+          <span class="nav-icon" aria-hidden="true">☻</span>
+          <span class="nav-label">Znajomi</span>
+        </button>
         <button class="nav-item" id="color-settings-button" type="button">
           <span class="nav-icon" aria-hidden="true">◉</span>
           <span class="nav-label">Kolory strony</span>
@@ -189,6 +193,23 @@
 
             <div id="password-list" class="password-list"></div>
           </div>
+        </div>
+      </section>
+
+      <section class="view" id="friends-view" aria-labelledby="page-title">
+        <div class="friends-panel">
+          <div class="friends-header">
+            <div>
+              <p class="eyebrow">SIEĆ KONTAKTÓW</p>
+              <h2>Znajomi</h2>
+            </div>
+          </div>
+          <form id="friend-form" class="friend-form">
+            <input id="friend-username" type="text" maxlength="60" placeholder="Nazwa użytkownika" required>
+            <button class="primary-button" type="submit">Dodaj do znajomych</button>
+          </form>
+          <div id="friend-status" class="vault-status" role="status"></div>
+          <div id="friends-list" class="friends-list"></div>
         </div>
       </section>
     </main>

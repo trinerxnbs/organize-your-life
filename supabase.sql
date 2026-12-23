@@ -54,6 +54,23 @@ CREATE TABLE IF NOT EXISTS public.login_audit (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.friendships (
+  id uuid PRIMARY KEY DEFAULT extensions.gen_random_uuid(),
+  requester_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  addressee_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'accepted', 'blocked')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (requester_id, addressee_id),
+  CHECK (requester_id <> addressee_id)
+);
+
+CREATE INDEX IF NOT EXISTS friendships_requester_idx
+  ON public.friendships (requester_id);
+CREATE INDEX IF NOT EXISTS friendships_addressee_idx
+  ON public.friendships (addressee_id);
+
 CREATE INDEX IF NOT EXISTS organization_memberships_org_idx
   ON public.organization_memberships (organization_id);
 CREATE INDEX IF NOT EXISTS organization_memberships_user_idx
@@ -194,6 +211,88 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.organization_memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.login_audit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.friendships ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.send_friend_request(p_username text)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  target_user uuid;
+  existing_status text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT p.id INTO target_user
+  FROM public.profiles p
+  WHERE lower(p.username) = lower(btrim(p_username))
+  LIMIT 1;
+
+  IF target_user IS NULL THEN
+    RETURN 'not_found';
+  END IF;
+  IF target_user = auth.uid() THEN
+    RETURN 'self';
+  END IF;
+
+  SELECT f.status INTO existing_status
+  FROM public.friendships f
+  WHERE (f.requester_id = auth.uid() AND f.addressee_id = target_user)
+     OR (f.requester_id = target_user AND f.addressee_id = auth.uid())
+  LIMIT 1;
+
+  IF existing_status IS NOT NULL THEN
+    RETURN CASE WHEN existing_status = 'accepted' THEN 'accepted' ELSE 'already_requested' END;
+  END IF;
+
+  INSERT INTO public.friendships (requester_id, addressee_id, status)
+  VALUES (auth.uid(), target_user, 'pending');
+  RETURN 'sent';
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.send_friend_request(text) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_my_friendships()
+RETURNS TABLE(id uuid, other_user_id uuid, username text, display_name text, status text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+  SELECT
+    f.id,
+    CASE WHEN f.requester_id = auth.uid() THEN f.addressee_id ELSE f.requester_id END,
+    p.username,
+    p.display_name,
+    f.status
+  FROM public.friendships f
+  JOIN public.profiles p
+    ON p.id = CASE WHEN f.requester_id = auth.uid() THEN f.addressee_id ELSE f.requester_id END
+  WHERE f.requester_id = auth.uid() OR f.addressee_id = auth.uid();
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_my_friendships() TO authenticated;
+
+DROP POLICY IF EXISTS friendships_participant_select ON public.friendships;
+CREATE POLICY friendships_participant_select ON public.friendships
+FOR SELECT TO authenticated
+USING (requester_id = auth.uid() OR addressee_id = auth.uid());
+
+DROP POLICY IF EXISTS friendships_requester_insert ON public.friendships;
+CREATE POLICY friendships_requester_insert ON public.friendships
+FOR INSERT TO authenticated
+WITH CHECK (requester_id = auth.uid());
+
+DROP POLICY IF EXISTS friendships_participant_update ON public.friendships;
+CREATE POLICY friendships_participant_update ON public.friendships
+FOR UPDATE TO authenticated
+USING (requester_id = auth.uid() OR addressee_id = auth.uid())
+WITH CHECK (requester_id = auth.uid() OR addressee_id = auth.uid());
 
 DROP POLICY IF EXISTS profiles_self_select ON public.profiles;
 CREATE POLICY profiles_self_select ON public.profiles
@@ -277,6 +376,7 @@ GRANT SELECT, INSERT, UPDATE ON public.profiles TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.organizations TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.organization_memberships TO authenticated;
 GRANT SELECT, INSERT ON public.login_audit TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.friendships TO authenticated;
 
 -- Restore a safe default for this SQL Editor session.
 RESET search_path;

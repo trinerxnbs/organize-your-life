@@ -432,6 +432,34 @@ h1 { font-size: 32px; }
 .password-form textarea { grid-column: 1/-1; min-height: 76px; resize: vertical; }
 .password-form-actions { grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 8px; }
 .password-list { display: grid; gap: 10px; }
+.friends-panel {
+  border: 1px solid #7d8796;
+  background: #fff;
+  box-shadow: var(--shadow);
+  padding: 24px;
+}
+.friends-header { margin-bottom: 18px; }
+.friends-header h2 { font-size: 26px; }
+.friend-form { display: flex; gap: 8px; max-width: 620px; }
+.friend-form input {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #777;
+  border-radius: 0;
+  padding: 10px;
+}
+.friends-list { display: grid; gap: 8px; margin-top: 16px; }
+.friend-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  background: #f7f9fc;
+}
+.friend-card strong { font-size: 14px; }
+.friend-card small { color: var(--muted); }
 .password-card {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) 1fr auto;
@@ -485,6 +513,7 @@ h1 { font-size: 32px; }
   .editor-panel { min-height: 480px; padding: 22px 20px; }
   .link-form { flex-direction: column; }
   .link-form input { width: 100%; }
+  .friend-form { flex-direction: column; }
   .vault-toolbar { align-items: flex-start; flex-direction: column; }
   .password-form { grid-template-columns: 1fr; }
   .password-form textarea, .password-form-actions { grid-column: 1; }

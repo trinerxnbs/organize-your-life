@@ -648,10 +648,59 @@ $$(".nav-item").forEach((button) => {
     button.classList.add("active");
     $$(".view").forEach((view) => view.classList.remove("active"));
     $(`#${button.dataset.view}-view`).classList.add("active");
-    const titles = { calendar: "Twój kalendarz", notes: "Twój notatnik", links: "Twoja biblioteka", passwords: "Twój magazyn haseł" };
+    const titles = { calendar: "Twój kalendarz", notes: "Twój notatnik", links: "Twoja biblioteka", passwords: "Twój magazyn haseł", friends: "Twoi znajomi" };
     $("#page-title").textContent = titles[button.dataset.view];
   });
 });
+
+async function renderFriends() {
+  if (!supabaseClient) return;
+  const { data, error } = await supabaseClient.rpc("get_my_friendships");
+  if (error) {
+    $("#friends-list").innerHTML = `<div class="empty-state">${error.message}</div>`;
+    return;
+  }
+  $("#friends-list").replaceChildren();
+  if (!data?.length) {
+    $("#friends-list").innerHTML = '<div class="empty-state">Nie masz jeszcze znajomych ani oczekujących zaproszeń.</div>';
+    return;
+  }
+  data.forEach((friend) => {
+    const card = document.createElement("div");
+    card.className = "friend-card";
+    card.innerHTML = `<div><strong></strong><br><small></small></div><small></small>`;
+    card.querySelector("strong").textContent = friend.username;
+    card.querySelector("div small").textContent = friend.display_name || "";
+    card.querySelector(":scope > small").textContent =
+      friend.status === "accepted" ? "Znajomy" : "Oczekuje";
+    $("#friends-list").appendChild(card);
+  });
+}
+
+$("#friend-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!supabaseClient) return;
+  const username = $("#friend-username").value.trim();
+  if (!username) return;
+  $("#friend-status").textContent = "Wysyłanie...";
+  const { data, error } = await supabaseClient.rpc("send_friend_request", { p_username: username });
+  if (error) {
+    $("#friend-status").textContent = error.message;
+    return;
+  }
+  const messages = {
+    sent: "Zaproszenie zostało wysłane.",
+    not_found: "Nie znaleziono użytkownika o tej nazwie.",
+    self: "Nie możesz dodać samego siebie.",
+    already_requested: "Zaproszenie jest już oczekujące.",
+    accepted: "Ten użytkownik jest już na liście znajomych."
+  };
+  $("#friend-status").textContent = messages[data] || "Nie udało się wysłać zaproszenia.";
+  event.currentTarget.reset();
+  await renderFriends();
+});
+
+document.querySelector('[data-view="friends"]')?.addEventListener("click", renderFriends);
 
 renderCalendar();
 renderNotes();
