@@ -257,8 +257,9 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.send_friend_request(text) TO authenticated;
 
-CREATE OR REPLACE FUNCTION public.get_my_friendships()
-RETURNS TABLE(id uuid, other_user_id uuid, username text, display_name text, status text)
+DROP FUNCTION IF EXISTS public.get_my_friendships();
+CREATE FUNCTION public.get_my_friendships()
+RETURNS TABLE(id uuid, other_user_id uuid, username text, display_name text, status text, direction text)
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
@@ -269,7 +270,8 @@ AS $$
     CASE WHEN f.requester_id = auth.uid() THEN f.addressee_id ELSE f.requester_id END,
     p.username,
     p.display_name,
-    f.status
+    f.status,
+    CASE WHEN f.addressee_id = auth.uid() THEN 'incoming' ELSE 'outgoing' END
   FROM public.friendships f
   JOIN public.profiles p
     ON p.id = CASE WHEN f.requester_id = auth.uid() THEN f.addressee_id ELSE f.requester_id END
@@ -277,6 +279,35 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION public.get_my_friendships() TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.accept_friend_request(p_friendship_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  changed_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  UPDATE public.friendships f
+  SET status = 'accepted', updated_at = now()
+  WHERE f.id = p_friendship_id
+    AND f.addressee_id = auth.uid()
+    AND f.status = 'pending';
+
+  GET DIAGNOSTICS changed_count = ROW_COUNT;
+  IF changed_count = 0 THEN
+    RETURN 'not_found';
+  END IF;
+  RETURN 'accepted';
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.accept_friend_request(uuid) TO authenticated;
 
 DROP POLICY IF EXISTS friendships_participant_select ON public.friendships;
 CREATE POLICY friendships_participant_select ON public.friendships

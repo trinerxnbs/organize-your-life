@@ -449,6 +449,12 @@ h1 { font-size: 32px; }
   padding: 10px;
 }
 .friends-list { display: grid; gap: 8px; margin-top: 16px; }
+.friend-status-success {
+  color: #147a37;
+  font-weight: 700;
+}
+.friend-status-error { color: #b42318; }
+.friend-status-info { color: #555; }
 .friend-card {
   display: flex;
   align-items: center;
@@ -460,6 +466,12 @@ h1 { font-size: 32px; }
 }
 .friend-card strong { font-size: 14px; }
 .friend-card small { color: var(--muted); }
+.friend-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.friend-add-button { white-space: nowrap; }
 .password-card {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) 1fr auto;

@@ -668,11 +668,40 @@ async function renderFriends() {
   data.forEach((friend) => {
     const card = document.createElement("div");
     card.className = "friend-card";
-    card.innerHTML = `<div><strong></strong><br><small></small></div><small></small>`;
+    card.innerHTML = `<div><strong></strong><br><small></small></div><div class="friend-card-actions"><small></small></div>`;
     card.querySelector("strong").textContent = friend.username;
     card.querySelector("div small").textContent = friend.display_name || "";
-    card.querySelector(":scope > small").textContent =
-      friend.status === "accepted" ? "Znajomy" : "Oczekuje";
+    const statusText = card.querySelector(".friend-card-actions small");
+    statusText.textContent = friend.status === "accepted"
+      ? "Znajomy"
+      : friend.direction === "incoming"
+        ? "Zaproszenie otrzymane"
+        : "Oczekuje";
+    if (friend.status === "pending" && friend.direction === "incoming") {
+      const acceptButton = document.createElement("button");
+      acceptButton.type = "button";
+      acceptButton.className = "secondary-button friend-add-button";
+      acceptButton.textContent = "Dodaj znajomego";
+      acceptButton.addEventListener("click", async () => {
+        acceptButton.disabled = true;
+        const { data: result, error } =
+          await supabaseClient.rpc("accept_friend_request", { p_friendship_id: friend.id });
+        if (error) {
+          $("#friend-status").textContent = error.message;
+          $("#friend-status").className = "vault-status friend-status-error";
+          acceptButton.disabled = false;
+          return;
+        }
+        $("#friend-status").textContent =
+          result === "accepted" ? "Znajomy został dodany." : "Nie udało się zaakceptować zaproszenia.";
+        $("#friend-status").className =
+          result === "accepted"
+            ? "vault-status friend-status-success"
+            : "vault-status friend-status-error";
+        await renderFriends();
+      });
+      card.querySelector(".friend-card-actions").appendChild(acceptButton);
+    }
     $("#friends-list").appendChild(card);
   });
 }
@@ -682,10 +711,15 @@ $("#friend-form").addEventListener("submit", async (event) => {
   if (!supabaseClient) return;
   const username = $("#friend-username").value.trim();
   if (!username) return;
-  $("#friend-status").textContent = "Wysyłanie...";
+  const status = $("#friend-status");
+  status.textContent = "Wysyłanie...";
+  status.classList.remove("friend-status-success", "friend-status-error", "friend-status-info");
+  status.classList.add("friend-status-info");
   const { data, error } = await supabaseClient.rpc("send_friend_request", { p_username: username });
   if (error) {
-    $("#friend-status").textContent = error.message;
+    status.textContent = error.message;
+    status.classList.remove("friend-status-success", "friend-status-info");
+    status.classList.add("friend-status-error");
     return;
   }
   const messages = {
@@ -695,7 +729,13 @@ $("#friend-form").addEventListener("submit", async (event) => {
     already_requested: "Zaproszenie jest już oczekujące.",
     accepted: "Ten użytkownik jest już na liście znajomych."
   };
-  $("#friend-status").textContent = messages[data] || "Nie udało się wysłać zaproszenia.";
+  status.textContent = messages[data] || "Nie udało się wysłać zaproszenia.";
+  status.classList.remove("friend-status-success", "friend-status-error", "friend-status-info");
+  status.classList.add(data === "sent" || data === "already_requested"
+    ? "friend-status-success"
+    : ["not_found", "self", "accepted"].includes(data)
+      ? "friend-status-info"
+      : "friend-status-error");
   event.currentTarget.reset();
   await renderFriends();
 });
