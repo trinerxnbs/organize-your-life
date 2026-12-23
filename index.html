@@ -32,6 +32,7 @@
 
   <div class="app-shell" id="app-shell" hidden>
     <aside class="sidebar" aria-label="Nawigacja">
+      <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Zwiń menu" aria-expanded="true">‹</button>
       <a class="brand" href="#" aria-label="Organize Your Life">
         <span class="brand-mark">O</span>
         <span class="brand-copy">
@@ -43,32 +44,41 @@
       <nav class="nav">
         <button class="nav-item active" type="button" data-view="calendar">
           <span class="nav-icon" aria-hidden="true">▦</span>
-          Kalendarz
+          <span class="nav-label">Kalendarz</span>
         </button>
         <button class="nav-item" type="button" data-view="notes">
           <span class="nav-icon" aria-hidden="true">✎</span>
-          Notatnik
+          <span class="nav-label">Notatnik</span>
         </button>
         <button class="nav-item" type="button" data-view="links">
           <span class="nav-icon" aria-hidden="true">⌁</span>
-          Linki
+          <span class="nav-label">Linki</span>
         </button>
         <button class="nav-item" type="button" data-view="passwords">
           <span class="nav-icon" aria-hidden="true">◇</span>
-          Hasła
+          <span class="nav-label">Hasła</span>
         </button>
+        <button class="nav-item" id="color-settings-button" type="button">
+          <span class="nav-icon" aria-hidden="true">◉</span>
+          <span class="nav-label">Kolory strony</span>
+        </button>
+        <div class="color-settings" id="color-settings" hidden>
+          <strong>Ustawienia kolorów</strong>
+          <label>Pasek <input id="sidebar-color" type="color" value="#3b73ad"></label>
+          <label>Akcent <input id="accent-color" type="color" value="#ee5f2f"></label>
+          <label>Tło <input id="background-color" type="color" value="#eef2f7"></label>
+          <button class="secondary-button" id="reset-colors" type="button">Resetuj</button>
+        </div>
+        <a class="token-method" href="https://trinerxnbs.github.io/metoda-zetonowa/" target="_blank" rel="noopener noreferrer">
+          <span class="nav-icon" aria-hidden="true">↗</span>
+          <span class="nav-label">Metoda żetonowa</span>
+        </a>
       </nav>
-
-      <a class="token-method" href="https://trinerxnbs.github.io/metoda-zetonowa/" target="_blank" rel="noopener noreferrer">
-        <span>Metoda żetonowa</span>
-        <span aria-hidden="true">↗</span>
-      </a>
     </aside>
 
     <main>
       <header class="topbar">
         <div>
-          <p class="eyebrow">PANEL GŁÓWNY</p>
           <h1 id="page-title">Twój kalendarz</h1>
         </div>
         <div class="topbar-actions">

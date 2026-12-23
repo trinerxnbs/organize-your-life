@@ -582,8 +582,68 @@ $("#logout-button").addEventListener("click", () => {
   })();
 });
 
+const defaultColors = {
+  sidebar: "#3b73ad",
+  accent: "#ee5f2f",
+  background: "#eef2f7"
+};
+
+function applyThemeColors(colors) {
+  document.documentElement.style.setProperty("--sidebar-color", colors.sidebar);
+  document.documentElement.style.setProperty("--accent-color", colors.accent);
+  document.documentElement.style.setProperty("--cream", colors.background);
+  $("#sidebar-color").value = colors.sidebar;
+  $("#accent-color").value = colors.accent;
+  $("#background-color").value = colors.background;
+}
+
+const storedColors = storage.get("oyl-theme-colors", defaultColors);
+const savedColors = ["sidebar", "accent", "background"].every((name) =>
+  /^#[0-9a-f]{6}$/i.test(storedColors[name])
+) ? storedColors : defaultColors;
+applyThemeColors(savedColors);
+
+$("#color-settings-button").addEventListener("click", () => {
+  if ($("#app-shell").classList.contains("sidebar-collapsed")) {
+    $("#app-shell").classList.remove("sidebar-collapsed");
+    storage.set("oyl-sidebar-collapsed", false);
+  }
+  $("#color-settings").hidden = !$("#color-settings").hidden;
+});
+
+["sidebar", "accent", "background"].forEach((name) => {
+  $(`#${name}-color`).addEventListener("input", (event) => {
+    const colors = {
+      sidebar: $("#sidebar-color").value,
+      accent: $("#accent-color").value,
+      background: $("#background-color").value
+    };
+    applyThemeColors(colors);
+    storage.set("oyl-theme-colors", colors);
+  });
+});
+
+$("#reset-colors").addEventListener("click", () => {
+  applyThemeColors(defaultColors);
+  storage.set("oyl-theme-colors", defaultColors);
+});
+
+$("#sidebar-toggle").addEventListener("click", () => {
+  const collapsed = $("#app-shell").classList.toggle("sidebar-collapsed");
+  $("#sidebar-toggle").setAttribute("aria-expanded", String(!collapsed));
+  $("#sidebar-toggle").setAttribute("aria-label", collapsed ? "Rozwiń menu" : "Zwiń menu");
+  storage.set("oyl-sidebar-collapsed", collapsed);
+});
+
+if (storage.get("oyl-sidebar-collapsed", false)) {
+  $("#app-shell").classList.add("sidebar-collapsed");
+  $("#sidebar-toggle").setAttribute("aria-expanded", "false");
+  $("#sidebar-toggle").setAttribute("aria-label", "Rozwiń menu");
+}
+
 $$(".nav-item").forEach((button) => {
   button.addEventListener("click", () => {
+    if (!button.dataset.view) return;
     $$(".nav-item").forEach((item) => item.classList.remove("active"));
     button.classList.add("active");
     $$(".view").forEach((view) => view.classList.remove("active"));
