@@ -48,8 +48,6 @@ function setLoginMode(mode) {
     : "Mam już konto — zaloguj się";
   $("#account-name").placeholder = isLogin ? "Nazwa użytkownika" : "Nazwa użytkownika";
   $("#account-name").type = "text";
-  $("#account-email").hidden = isLogin;
-  $("#account-email").required = !isLogin;
   $("#account-password").autocomplete = isLogin ? "current-password" : "new-password";
   $("#login-status").textContent = "";
 }
@@ -78,24 +76,31 @@ $("#app-login-form").addEventListener("submit", async (event) => {
   }
 
   const username = $("#account-name").value.trim();
-  const email = appLoginMode === "register"
-    ? $("#account-email").value.trim()
-    : "";
   const password = $("#account-password").value;
-  if (!username || password.length < 8 || (appLoginMode === "register" && !email)) {
+  if (!username || password.length < 8) {
     $("#login-status").textContent = appLoginMode === "register"
-      ? "Podaj nazwę użytkownika, adres e-mail i hasło o długości co najmniej 8 znaków."
+      ? "Podaj nazwę użytkownika i hasło o długości co najmniej 8 znaków."
       : "Podaj nazwę użytkownika i hasło o długości co najmniej 8 znaków.";
+    return;
+  }
+  const safeUsername = username
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 55);
+  if (!safeUsername) {
+    $("#login-status").textContent = "Nazwa użytkownika musi zawierać literę lub cyfrę.";
     return;
   }
 
   $("#login-submit").disabled = true;
   try {
     if (appLoginMode === "register") {
+      const syntheticEmail = `${encodeURIComponent(safeUsername)}@users.organize-your-life.invalid`;
       const { error } = await supabaseClient.auth.signUp({
-        email,
+        email: syntheticEmail,
         password,
-        options: { data: { username, display_name: username } }
+        options: { data: { username: safeUsername, display_name: username } }
       });
       if (error) throw error;
       const { data } = await supabaseClient.auth.getSession();
@@ -104,7 +109,7 @@ $("#app-login-form").addEventListener("submit", async (event) => {
         showApp();
       } else {
         $("#login-status").textContent =
-          "Konto zostało utworzone. Sprawdź e-mail i potwierdź adres, a następnie zaloguj się.";
+          "Konto nie zostało od razu zalogowane. Wyłącz potwierdzanie e-mail w Supabase Auth dla kont użytkownika.";
         setLoginMode("login");
       }
     } else {
