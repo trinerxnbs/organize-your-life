@@ -940,6 +940,7 @@ async function renderFriends() {
 
 let activeFriendChat = null;
 let friendChatTimer = null;
+let friendChatChannel = null;
 
 async function loadFriendChatMessages() {
   if (!activeFriendChat || !supabaseClient) return;
@@ -978,12 +979,32 @@ function openFriendChat(friendId, username) {
   $("#friend-chat-input").focus();
   loadFriendChatMessages();
   clearInterval(friendChatTimer);
-  friendChatTimer = setInterval(loadFriendChatMessages, 5000);
+  friendChatTimer = setInterval(loadFriendChatMessages, 15000);
+  if (friendChatChannel) supabaseClient.removeChannel(friendChatChannel);
+  friendChatChannel = supabaseClient
+    .channel(`direct_messages:${currentUserId}:${friendId}`)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "direct_messages"
+    }, (payload) => {
+      const message = payload.new;
+      if (!activeFriendChat) return;
+      const belongsToChat =
+        (message.sender_id === currentUserId && message.receiver_id === activeFriendChat.id)
+        || (message.sender_id === activeFriendChat.id && message.receiver_id === currentUserId);
+      if (belongsToChat) loadFriendChatMessages();
+    })
+    .subscribe();
 }
 
 $("#friend-chat-close").addEventListener("click", () => {
   activeFriendChat = null;
   clearInterval(friendChatTimer);
+  if (friendChatChannel) {
+    supabaseClient.removeChannel(friendChatChannel);
+    friendChatChannel = null;
+  }
   $("#friend-chat").hidden = true;
 });
 

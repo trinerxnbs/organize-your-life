@@ -687,5 +687,21 @@ WITH CHECK (
 
 GRANT SELECT, INSERT ON public.direct_messages TO authenticated;
 
+ALTER TABLE public.direct_messages REPLICA IDENTITY FULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'direct_messages'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.direct_messages;
+  END IF;
+END;
+$$;
+
 -- Restore a safe default for this SQL Editor session.
 RESET search_path;
