@@ -651,5 +651,41 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.organization_memberships TO authe
 GRANT SELECT, INSERT ON public.login_audit TO authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.friendships TO authenticated;
 
+CREATE TABLE IF NOT EXISTS public.direct_messages (
+  id uuid PRIMARY KEY DEFAULT extensions.gen_random_uuid(),
+  sender_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  receiver_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  body text NOT NULL CHECK (btrim(body) <> ''),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS direct_messages_participants_created_idx
+  ON public.direct_messages (sender_id, receiver_id, created_at);
+CREATE INDEX IF NOT EXISTS direct_messages_receiver_created_idx
+  ON public.direct_messages (receiver_id, created_at);
+
+ALTER TABLE public.direct_messages ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS direct_messages_participant_select ON public.direct_messages;
+CREATE POLICY direct_messages_participant_select ON public.direct_messages
+FOR SELECT TO authenticated
+USING (sender_id = auth.uid() OR receiver_id = auth.uid());
+
+DROP POLICY IF EXISTS direct_messages_friend_insert ON public.direct_messages;
+CREATE POLICY direct_messages_friend_insert ON public.direct_messages
+FOR INSERT TO authenticated
+WITH CHECK (
+  sender_id = auth.uid()
+  AND receiver_id <> auth.uid()
+  AND EXISTS (
+    SELECT 1 FROM public.friendships f
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = auth.uid() AND f.addressee_id = receiver_id)
+        OR (f.addressee_id = auth.uid() AND f.requester_id = receiver_id))
+  )
+);
+
+GRANT SELECT, INSERT ON public.direct_messages TO authenticated;
+
 -- Restore a safe default for this SQL Editor session.
 RESET search_path;

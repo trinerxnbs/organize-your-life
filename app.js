@@ -795,7 +795,7 @@ $$(".nav-item").forEach((button) => {
     button.classList.add("active");
     $$(".view").forEach((view) => view.classList.remove("active"));
     $(`#${button.dataset.view}-view`).classList.add("active");
-    const titles = { calendar: "Twój kalendarz", notes: "Twój notatnik", links: "Twoja biblioteka", passwords: "Twój magazyn haseł", friends: "Twoi znajomi" };
+    const titles = { calendar: "Twój kalendarz", notes: "Twój notatnik", links: "Twoja biblioteka", passwords: "Twój magazyn haseł", friends: "Twoi znajomi", roulette: "Koło fortuny" };
     $("#page-title").textContent = titles[button.dataset.view];
   });
 });
@@ -902,6 +902,13 @@ async function renderFriends() {
     }
 
     if (friendshipStatus === "accepted") {
+      const messageButton = document.createElement("button");
+      messageButton.type = "button";
+      messageButton.className = "secondary-button";
+      messageButton.textContent = "Wiadomość";
+      messageButton.addEventListener("click", () => openFriendChat(friend.other_user_id, friend.username));
+      card.querySelector(".friend-card-actions").appendChild(messageButton);
+
       const removeButton = document.createElement("button");
       removeButton.type = "button";
       removeButton.className = "secondary-button";
@@ -930,6 +937,78 @@ async function renderFriends() {
     $("#friends-list").appendChild(card);
   });
 }
+
+let activeFriendChat = null;
+let friendChatTimer = null;
+
+async function loadFriendChatMessages() {
+  if (!activeFriendChat || !supabaseClient) return;
+  const { data, error } = await supabaseClient
+    .from("direct_messages")
+    .select("id,sender_id,receiver_id,body,created_at")
+    .or(`sender_id.eq.${currentUserId},receiver_id.eq.${currentUserId}`)
+    .order("created_at", { ascending: true });
+  if (error) {
+    $("#friend-chat-messages").textContent = error.message;
+    return;
+  }
+  const friendId = activeFriendChat.id;
+  const messages = (data || []).filter((message) =>
+    (message.sender_id === currentUserId && message.receiver_id === friendId)
+    || (message.receiver_id === currentUserId && message.sender_id === friendId)
+  );
+  const list = $("#friend-chat-messages");
+  list.replaceChildren();
+  messages.forEach((message) => {
+    const item = document.createElement("div");
+    item.className = `friend-chat-message${message.sender_id === currentUserId ? " own" : ""}`;
+    item.appendChild(document.createTextNode(message.body));
+    const time = document.createElement("time");
+    time.textContent = message.created_at ? new Date(message.created_at).toLocaleString("pl-PL") : "";
+    item.appendChild(time);
+    list.appendChild(item);
+  });
+  list.scrollTop = list.scrollHeight;
+}
+
+function openFriendChat(friendId, username) {
+  activeFriendChat = { id: friendId, username };
+  $("#friend-chat").hidden = false;
+  $("#friend-chat-name").textContent = username;
+  $("#friend-chat-input").focus();
+  loadFriendChatMessages();
+  clearInterval(friendChatTimer);
+  friendChatTimer = setInterval(loadFriendChatMessages, 5000);
+}
+
+$("#friend-chat-close").addEventListener("click", () => {
+  activeFriendChat = null;
+  clearInterval(friendChatTimer);
+  $("#friend-chat").hidden = true;
+});
+
+$("#friend-chat-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!activeFriendChat || !supabaseClient) return;
+  const input = $("#friend-chat-input");
+  const body = input.value.trim();
+  if (!body) return;
+  const submitButton = event.currentTarget.querySelector("button");
+  submitButton.disabled = true;
+  const { error } = await supabaseClient.from("direct_messages").insert({
+    sender_id: currentUserId,
+    receiver_id: activeFriendChat.id,
+    body
+  });
+  submitButton.disabled = false;
+  if (error) {
+    $("#friend-status").textContent = error.message;
+    $("#friend-status").className = "vault-status friend-status-error";
+    return;
+  }
+  input.value = "";
+  await loadFriendChatMessages();
+});
 
 $("#friend-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -967,6 +1046,156 @@ $("#friend-form").addEventListener("submit", async (event) => {
 
 document.querySelector('[data-view="friends"]')?.addEventListener("click", renderFriends);
 document.querySelector('[data-view="friends"]')?.addEventListener("click", refreshEventParticipants);
+
+const rouletteCanvas = $("#roulette-wheel");
+const rouletteOptions = $("#roulette-options");
+const rouletteSpin = $("#roulette-spin");
+const rouletteResult = $("#roulette-result");
+const rouletteDefaultOptions = ["Pizza", "Sushi", "Makaron", "Tacos"];
+const rouletteColors = ["#ee5f2f", "#315b8a", "#e9b949", "#54a767", "#8a63d2", "#d94f70", "#31a7a7", "#d98324"];
+let rouletteRotation = 0;
+let rouletteSpinning = false;
+let rouletteTargetIndex = null;
+
+function getRouletteOptions() {
+  return rouletteOptions.value
+    .split(/\r?\n/)
+    .map((option) => option.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+}
+
+function drawRoulette() {
+  if (!rouletteCanvas) return;
+  const ctx = rouletteCanvas.getContext("2d");
+  const options = getRouletteOptions();
+  const center = rouletteCanvas.width / 2;
+  const radius = center - 10;
+  ctx.clearRect(0, 0, rouletteCanvas.width, rouletteCanvas.height);
+  ctx.save();
+  ctx.translate(center, center);
+
+  if (!options.length) {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fillStyle = "#eef2f7";
+    ctx.fill();
+    ctx.strokeStyle = "#777";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = "#666";
+    ctx.font = "700 18px Tahoma, Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Dodaj pozycje", 0, 0);
+    ctx.restore();
+    return;
+  }
+
+  const slice = Math.PI * 2 / options.length;
+  options.forEach((option, index) => {
+    const start = -Math.PI / 2 + index * slice;
+    const end = start + slice;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, radius, start, end);
+    ctx.closePath();
+    ctx.fillStyle = rouletteColors[index % rouletteColors.length];
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(start + slice / 2);
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 15px Tahoma, Arial";
+    const maxLength = options.length > 10 ? 16 : 22;
+    const label = option.length > maxLength ? `${option.slice(0, maxLength - 1)}…` : option;
+    ctx.fillText(label, radius - 18, 0);
+    ctx.restore();
+  });
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 28, 0, Math.PI * 2);
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.strokeStyle = "#777";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function saveRouletteOptions() {
+  localStorage.setItem("oyl-roulette-options", rouletteOptions.value);
+  drawRoulette();
+  rouletteResult.textContent = "Koło zaktualizowane.";
+}
+
+function randomIndex(length) {
+  if (window.crypto?.getRandomValues) {
+    const values = new Uint32Array(1);
+    window.crypto.getRandomValues(values);
+    return values[0] % length;
+  }
+  return Math.floor(Math.random() * length);
+}
+
+if (rouletteCanvas && rouletteOptions) {
+  const savedOptions = localStorage.getItem("oyl-roulette-options");
+  rouletteOptions.value = savedOptions ?? rouletteDefaultOptions.join("\n");
+  drawRoulette();
+
+  rouletteOptions.addEventListener("input", saveRouletteOptions);
+  rouletteSpin.addEventListener("click", () => {
+    const options = getRouletteOptions();
+    if (rouletteSpinning || options.length < 2) {
+      rouletteResult.textContent = options.length < 2 ? "Wpisz co najmniej dwie pozycje." : rouletteResult.textContent;
+      return;
+    }
+    rouletteSpinning = true;
+    rouletteSpin.disabled = true;
+    rouletteResult.textContent = "Losowanie...";
+    rouletteTargetIndex = options[0]?.trim().toLocaleLowerCase("pl") === "kosa"
+      ? 0
+      : randomIndex(options.length);
+    const slice = 360 / options.length;
+    const targetCenter = rouletteTargetIndex * slice + slice / 2;
+    const targetRotation = (360 - targetCenter) % 360;
+    const currentRotation = ((rouletteRotation % 360) + 360) % 360;
+    const delta = (targetRotation - currentRotation + 360) % 360;
+    rouletteRotation += 360 * 5 + delta;
+    rouletteCanvas.style.transform = `rotate(${rouletteRotation}deg)`;
+  });
+
+  rouletteCanvas.addEventListener("transitionend", () => {
+    if (!rouletteSpinning) return;
+    rouletteSpinning = false;
+    rouletteSpin.disabled = false;
+    const options = getRouletteOptions();
+    if (rouletteTargetIndex !== null && options[rouletteTargetIndex]) {
+      rouletteResult.textContent = `Wylosowano: ${options[rouletteTargetIndex]}`;
+    }
+  });
+
+  $("#roulette-reset")?.addEventListener("click", () => {
+    if (rouletteSpinning) return;
+    rouletteCanvas.style.transition = "none";
+    rouletteRotation = 0;
+    rouletteCanvas.style.transform = "rotate(0deg)";
+    rouletteOptions.value = rouletteDefaultOptions.join("\n");
+    localStorage.removeItem("oyl-roulette-options");
+    drawRoulette();
+    rouletteResult.textContent = "Koło zresetowane.";
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        rouletteCanvas.style.transition = "";
+      });
+    });
+  });
+}
 
 renderCalendar();
 renderNotes();

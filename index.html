@@ -62,6 +62,10 @@
           <span class="nav-icon" aria-hidden="true">☻</span>
           <span class="nav-label">Znajomi</span>
         </button>
+        <button class="nav-item" type="button" data-view="roulette">
+          <span class="nav-icon" aria-hidden="true">◉</span>
+          <span class="nav-label">Koło fortuny</span>
+        </button>
         <button class="nav-item" id="color-settings-button" type="button">
           <span class="nav-icon" aria-hidden="true">◉</span>
           <span class="nav-label">Kolory strony</span>
@@ -221,6 +225,44 @@
           </form>
           <div id="friend-status" class="vault-status" role="status"></div>
           <div id="friends-list" class="friends-list"></div>
+          <div id="friend-chat" class="friend-chat" hidden>
+            <div class="friend-chat-header">
+              <div>
+                <small>Rozmowa z</small>
+                <strong id="friend-chat-name"></strong>
+              </div>
+              <button id="friend-chat-close" class="secondary-button" type="button">Zamknij</button>
+            </div>
+            <div id="friend-chat-messages" class="friend-chat-messages" aria-live="polite"></div>
+            <form id="friend-chat-form" class="friend-chat-form">
+              <input id="friend-chat-input" type="text" maxlength="2000" placeholder="Napisz wiadomość..." required>
+              <button class="primary-button" type="submit">Wyślij</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="roulette-view" aria-labelledby="page-title">
+        <div class="roulette-panel">
+          <div class="roulette-heading">
+            <div>
+              <p class="eyebrow">LOSOWANIE</p>
+              <h2 id="roulette-title">Koło fortuny</h2>
+            </div>
+            <button class="secondary-button" id="roulette-reset" type="button">Resetuj</button>
+          </div>
+          <div class="roulette-layout">
+            <div class="roulette-wheel-wrap">
+              <div class="roulette-pointer" aria-hidden="true"></div>
+              <canvas id="roulette-wheel" width="420" height="420" aria-label="Koło fortuny"></canvas>
+            </div>
+            <div class="roulette-controls">
+              <label for="roulette-options">Pozycje (każda w osobnej linii)</label>
+              <textarea id="roulette-options" rows="8" placeholder="Pizza&#10;Sushi&#10;Makaron&#10;Tacos"></textarea>
+              <button class="primary-button" id="roulette-spin" type="button">Losuj</button>
+              <div id="roulette-result" class="roulette-result" role="status" aria-live="polite">Wpisz pozycje i zakręć kołem.</div>
+            </div>
+          </div>
         </div>
       </section>
     </main>
