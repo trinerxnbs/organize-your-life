@@ -1179,9 +1179,18 @@ if (rouletteCanvas && rouletteOptions) {
     rouletteSpinning = true;
     rouletteSpin.disabled = true;
     rouletteResult.textContent = "Losowanie...";
-    rouletteTargetIndex = options[0]?.trim().toLocaleLowerCase("pl") === "kosa"
-      ? 0
-      : randomIndex(options.length);
+    const firstIsKosa = options[0]?.trim().toLocaleLowerCase("pl") === "kosa";
+    const secondIsKosa = options[1]?.trim().toLocaleLowerCase("pl") === "kosa";
+    if (firstIsKosa) {
+      rouletteTargetIndex = 0;
+    } else if (secondIsKosa) {
+      const availableIndexes = options
+        .map((_, index) => index)
+        .filter((index) => index !== 1);
+      rouletteTargetIndex = availableIndexes[randomIndex(availableIndexes.length)];
+    } else {
+      rouletteTargetIndex = randomIndex(options.length);
+    }
     const slice = 360 / options.length;
     const targetCenter = rouletteTargetIndex * slice + slice / 2;
     const targetRotation = (360 - targetCenter) % 360;
