@@ -939,13 +939,14 @@ async function renderFriends() {
 }
 
 let activeFriendChat = null;
+let activeFriendRetention = "keep";
 let friendChatTimer = null;
 let friendChatChannel = null;
 
 async function loadFriendChatMessages() {
   if (!activeFriendChat || !supabaseClient) return;
   const { error: cleanupError } = await supabaseClient.rpc("cleanup_expired_direct_messages");
-  $("#friend-chat-status").textContent = cleanupError
+  $("#friend-chat-cleanup-status").textContent = cleanupError
     ? `Automatyczne usuwanie wymaga aktualizacji bazy: ${cleanupError.message}`
     : "";
   const { data, error } = await supabaseClient
@@ -1004,12 +1005,41 @@ async function loadFriendChatMessages() {
   list.scrollTop = list.scrollHeight;
 }
 
+async function loadFriendChatRetention(friendId) {
+  const [userA, userB] = [currentUserId, friendId].sort();
+  const selector = $("#friend-chat-retention");
+  selector.disabled = true;
+  const { data, error } = await supabaseClient
+    .from("direct_message_settings")
+    .select("delete_after")
+    .eq("user_a", userA)
+    .eq("user_b", userB)
+    .maybeSingle();
+  if (!activeFriendChat || activeFriendChat.id !== friendId) return;
+  if (error) {
+    $("#friend-chat-status").textContent = `Nie udało się odczytać ustawienia: ${error.message}`;
+    $("#friend-chat-status").classList.remove("success");
+    selector.value = "keep";
+    activeFriendRetention = "keep";
+  } else {
+    $("#friend-chat-status").textContent = "";
+    $("#friend-chat-status").classList.remove("success");
+    activeFriendRetention = data?.delete_after || "keep";
+    selector.value = activeFriendRetention;
+  }
+  selector.disabled = false;
+}
+
 function openFriendChat(friendId, username) {
   activeFriendChat = { id: friendId, username };
   $("#friend-chat").hidden = false;
   $("#friend-chat-name").textContent = username;
+  $("#friend-chat-status").textContent = "";
+  $("#friend-chat-status").classList.remove("success");
+  $("#friend-chat-cleanup-status").textContent = "";
   $("#friend-chat-input").focus();
   loadFriendChatMessages();
+  loadFriendChatRetention(friendId);
   clearInterval(friendChatTimer);
   friendChatTimer = setInterval(loadFriendChatMessages, 5000);
   if (friendChatChannel) supabaseClient.removeChannel(friendChatChannel);
@@ -1027,6 +1057,20 @@ function openFriendChat(friendId, username) {
         || (message.sender_id === activeFriendChat.id && message.receiver_id === currentUserId);
       if (belongsToChat) loadFriendChatMessages();
     })
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "direct_message_settings"
+    }, (payload) => {
+      const setting = payload.new;
+      if (!activeFriendChat || !setting) return;
+      const [userA, userB] = [currentUserId, activeFriendChat.id].sort();
+      if (setting.user_a === userA && setting.user_b === userB) {
+        activeFriendRetention = setting.delete_after;
+        $("#friend-chat-retention").value = setting.delete_after;
+        $("#friend-chat-status").textContent = "";
+      }
+    })
     .subscribe();
 }
 
@@ -1040,6 +1084,33 @@ $("#friend-chat-close").addEventListener("click", () => {
   $("#friend-chat").hidden = true;
 });
 
+$("#friend-chat-retention").addEventListener("change", async (event) => {
+  if (!activeFriendChat || !supabaseClient) return;
+  const selector = event.currentTarget;
+  const selectedRetention = selector.value;
+  const previousRetention = activeFriendRetention;
+  const [userA, userB] = [currentUserId, activeFriendChat.id].sort();
+  selector.disabled = true;
+  const { error } = await supabaseClient
+    .from("direct_message_settings")
+    .upsert({
+      user_a: userA,
+      user_b: userB,
+      delete_after: selectedRetention,
+      updated_at: new Date().toISOString()
+    }, { onConflict: "user_a,user_b" });
+  selector.disabled = false;
+  if (error) {
+    selector.value = previousRetention;
+    $("#friend-chat-status").textContent = `Nie udało się zapisać ustawienia: ${error.message}`;
+    $("#friend-chat-status").classList.remove("success");
+    return;
+  }
+  activeFriendRetention = selectedRetention;
+  $("#friend-chat-status").textContent = "Ustawienie zapisano dla obu osób.";
+  $("#friend-chat-status").classList.add("success");
+});
+
 $("#friend-chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!activeFriendChat || !supabaseClient) return;
@@ -1051,8 +1122,7 @@ $("#friend-chat-form").addEventListener("submit", async (event) => {
   const { error } = await supabaseClient.from("direct_messages").insert({
     sender_id: currentUserId,
     receiver_id: activeFriendChat.id,
-    body,
-    delete_after: $("#friend-chat-retention").value
+    body
   });
   submitButton.disabled = false;
   if (error) {

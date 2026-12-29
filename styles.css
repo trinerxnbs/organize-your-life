@@ -578,6 +578,7 @@ h1 { font-size: 32px; }
   font-size: 10px;
 }
 .friend-chat-status { padding: 0 12px; color: var(--red); font-size: 11px; }
+.friend-chat-status.success { color: #147a37; }
 .friend-chat-status:empty { display: none; }
 .friend-chat-form {
   display: flex;

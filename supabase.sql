@@ -666,6 +666,16 @@ ALTER TABLE public.direct_messages
 ALTER TABLE public.direct_messages
   ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 
+CREATE TABLE IF NOT EXISTS public.direct_message_settings (
+  user_a uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_b uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  delete_after text NOT NULL DEFAULT 'keep'
+    CHECK (delete_after IN ('keep', 'minute', 'hour', 'day')),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_a, user_b),
+  CHECK (user_a < user_b)
+);
+
 DO $retention_constraint$
 BEGIN
   IF NOT EXISTS (
@@ -685,7 +695,15 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_catalog
 AS $$
+DECLARE
+  conversation_retention text;
 BEGIN
+  SELECT s.delete_after INTO conversation_retention
+  FROM public.direct_message_settings s
+  WHERE s.user_a = LEAST(NEW.sender_id, NEW.receiver_id)
+    AND s.user_b = GREATEST(NEW.sender_id, NEW.receiver_id);
+
+  NEW.delete_after := coalesce(conversation_retention, 'keep');
   NEW.created_at := now();
   NEW.expires_at := CASE NEW.delete_after
     WHEN 'minute' THEN NEW.created_at + interval '1 minute'
@@ -711,6 +729,7 @@ CREATE INDEX IF NOT EXISTS direct_messages_expires_at_idx
   WHERE expires_at IS NOT NULL;
 
 ALTER TABLE public.direct_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.direct_message_settings ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS direct_messages_participant_select ON public.direct_messages;
 CREATE POLICY direct_messages_participant_select ON public.direct_messages
@@ -736,6 +755,55 @@ WITH CHECK (
 
 GRANT SELECT, INSERT ON public.direct_messages TO authenticated;
 GRANT DELETE ON public.direct_messages TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.direct_message_settings TO authenticated;
+
+DROP POLICY IF EXISTS direct_message_settings_friend_select ON public.direct_message_settings;
+CREATE POLICY direct_message_settings_friend_select ON public.direct_message_settings
+FOR SELECT TO authenticated
+USING (
+  auth.uid() IN (user_a, user_b)
+  AND EXISTS (
+    SELECT 1 FROM public.friendships f
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = user_a AND f.addressee_id = user_b)
+        OR (f.requester_id = user_b AND f.addressee_id = user_a))
+  )
+);
+
+DROP POLICY IF EXISTS direct_message_settings_friend_insert ON public.direct_message_settings;
+CREATE POLICY direct_message_settings_friend_insert ON public.direct_message_settings
+FOR INSERT TO authenticated
+WITH CHECK (
+  auth.uid() IN (user_a, user_b)
+  AND EXISTS (
+    SELECT 1 FROM public.friendships f
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = user_a AND f.addressee_id = user_b)
+        OR (f.requester_id = user_b AND f.addressee_id = user_a))
+  )
+);
+
+DROP POLICY IF EXISTS direct_message_settings_friend_update ON public.direct_message_settings;
+CREATE POLICY direct_message_settings_friend_update ON public.direct_message_settings
+FOR UPDATE TO authenticated
+USING (
+  auth.uid() IN (user_a, user_b)
+  AND EXISTS (
+    SELECT 1 FROM public.friendships f
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = user_a AND f.addressee_id = user_b)
+        OR (f.requester_id = user_b AND f.addressee_id = user_a))
+  )
+)
+WITH CHECK (
+  auth.uid() IN (user_a, user_b)
+  AND EXISTS (
+    SELECT 1 FROM public.friendships f
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = user_a AND f.addressee_id = user_b)
+        OR (f.requester_id = user_b AND f.addressee_id = user_a))
+  )
+);
 
 DROP POLICY IF EXISTS direct_messages_sender_delete ON public.direct_messages;
 CREATE POLICY direct_messages_sender_delete ON public.direct_messages
@@ -774,6 +842,15 @@ BEGIN
       AND tablename = 'direct_messages'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.direct_messages;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'direct_message_settings'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.direct_message_settings;
   END IF;
 END;
 $$;
