@@ -656,20 +656,69 @@ CREATE TABLE IF NOT EXISTS public.direct_messages (
   sender_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   receiver_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   body text NOT NULL CHECK (btrim(body) <> ''),
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  delete_after text NOT NULL DEFAULT 'keep',
+  expires_at timestamptz
 );
+
+ALTER TABLE public.direct_messages
+  ADD COLUMN IF NOT EXISTS delete_after text NOT NULL DEFAULT 'keep';
+ALTER TABLE public.direct_messages
+  ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+
+DO $retention_constraint$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.direct_messages'::regclass
+      AND conname = 'direct_messages_delete_after_check'
+  ) THEN
+    ALTER TABLE public.direct_messages
+      ADD CONSTRAINT direct_messages_delete_after_check
+      CHECK (delete_after IN ('keep', 'minute', 'hour', 'day'));
+  END IF;
+END;
+$retention_constraint$;
+
+CREATE OR REPLACE FUNCTION public.set_direct_message_expiration()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_catalog
+AS $$
+BEGIN
+  NEW.created_at := now();
+  NEW.expires_at := CASE NEW.delete_after
+    WHEN 'minute' THEN NEW.created_at + interval '1 minute'
+    WHEN 'hour' THEN NEW.created_at + interval '1 hour'
+    WHEN 'day' THEN NEW.created_at + interval '1 day'
+    ELSE NULL
+  END;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS direct_messages_set_expiration ON public.direct_messages;
+CREATE TRIGGER direct_messages_set_expiration
+BEFORE INSERT ON public.direct_messages
+FOR EACH ROW EXECUTE FUNCTION public.set_direct_message_expiration();
 
 CREATE INDEX IF NOT EXISTS direct_messages_participants_created_idx
   ON public.direct_messages (sender_id, receiver_id, created_at);
 CREATE INDEX IF NOT EXISTS direct_messages_receiver_created_idx
   ON public.direct_messages (receiver_id, created_at);
+CREATE INDEX IF NOT EXISTS direct_messages_expires_at_idx
+  ON public.direct_messages (expires_at)
+  WHERE expires_at IS NOT NULL;
 
 ALTER TABLE public.direct_messages ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS direct_messages_participant_select ON public.direct_messages;
 CREATE POLICY direct_messages_participant_select ON public.direct_messages
 FOR SELECT TO authenticated
-USING (sender_id = auth.uid() OR receiver_id = auth.uid());
+USING (
+  (sender_id = auth.uid() OR receiver_id = auth.uid())
+  AND (expires_at IS NULL OR expires_at > now())
+);
 
 DROP POLICY IF EXISTS direct_messages_friend_insert ON public.direct_messages;
 CREATE POLICY direct_messages_friend_insert ON public.direct_messages
@@ -686,6 +735,32 @@ WITH CHECK (
 );
 
 GRANT SELECT, INSERT ON public.direct_messages TO authenticated;
+GRANT DELETE ON public.direct_messages TO authenticated;
+
+DROP POLICY IF EXISTS direct_messages_sender_delete ON public.direct_messages;
+CREATE POLICY direct_messages_sender_delete ON public.direct_messages
+FOR DELETE TO authenticated
+USING (sender_id = auth.uid());
+
+CREATE OR REPLACE FUNCTION public.cleanup_expired_direct_messages()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_catalog
+AS $$
+DECLARE
+  removed_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+
+  DELETE FROM public.direct_messages
+  WHERE expires_at IS NOT NULL AND expires_at <= now();
+  GET DIAGNOSTICS removed_count = ROW_COUNT;
+  RETURN removed_count;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.cleanup_expired_direct_messages() TO authenticated;
 
 ALTER TABLE public.direct_messages REPLICA IDENTITY FULL;
 
@@ -702,6 +777,28 @@ BEGIN
   END IF;
 END;
 $$;
+
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+
+DO $message_cleanup_schedule$
+DECLARE
+  existing_job_id bigint;
+BEGIN
+  SELECT jobid INTO existing_job_id
+  FROM cron.job
+  WHERE jobname = 'delete-expired-direct-messages';
+
+  IF existing_job_id IS NOT NULL THEN
+    PERFORM cron.unschedule(existing_job_id);
+  END IF;
+
+  PERFORM cron.schedule(
+    'delete-expired-direct-messages',
+    '* * * * *',
+    'DELETE FROM public.direct_messages WHERE expires_at IS NOT NULL AND expires_at <= now()'
+  );
+END;
+$message_cleanup_schedule$;
 
 -- Restore a safe default for this SQL Editor session.
 RESET search_path;

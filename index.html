@@ -234,8 +234,15 @@
               <button id="friend-chat-close" class="secondary-button" type="button">Zamknij</button>
             </div>
             <div id="friend-chat-messages" class="friend-chat-messages" aria-live="polite"></div>
+            <div id="friend-chat-status" class="friend-chat-status" role="status"></div>
             <form id="friend-chat-form" class="friend-chat-form">
               <input id="friend-chat-input" type="text" maxlength="2000" placeholder="Napisz wiadomość..." required>
+              <select id="friend-chat-retention" aria-label="Kiedy usunąć wiadomość">
+                <option value="keep">Zostaw na czacie</option>
+                <option value="minute">Usuń po minucie</option>
+                <option value="hour">Usuń po godzinie</option>
+                <option value="day">Usuń po dniu</option>
+              </select>
               <button class="primary-button" type="submit">Wyślij</button>
             </form>
           </div>

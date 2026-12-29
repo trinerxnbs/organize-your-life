@@ -577,6 +577,8 @@ h1 { font-size: 32px; }
   color: var(--muted);
   font-size: 10px;
 }
+.friend-chat-status { padding: 0 12px; color: var(--red); font-size: 11px; }
+.friend-chat-status:empty { display: none; }
 .friend-chat-form {
   display: flex;
   gap: 8px;
@@ -585,6 +587,22 @@ h1 { font-size: 32px; }
   background: #fff;
 }
 .friend-chat-form input { min-width: 0; flex: 1; border: 1px solid #777; padding: 9px; }
+.friend-chat-form select { max-width: 170px; border: 1px solid #777; padding: 8px; background: #fff; }
+.friend-chat-message-body { white-space: pre-wrap; }
+.friend-chat-message-delete {
+  margin-left: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--red);
+  cursor: pointer;
+  font-size: 11px;
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .friend-chat-form { flex-wrap: wrap; }
+  .friend-chat-form input { flex-basis: 100%; }
+  .friend-chat-form select { flex: 1; }
+}
 .roulette-panel {
   border: 1px solid #7d8796;
   background: #fff;

@@ -944,9 +944,13 @@ let friendChatChannel = null;
 
 async function loadFriendChatMessages() {
   if (!activeFriendChat || !supabaseClient) return;
+  const { error: cleanupError } = await supabaseClient.rpc("cleanup_expired_direct_messages");
+  $("#friend-chat-status").textContent = cleanupError
+    ? `Automatyczne usuwanie wymaga aktualizacji bazy: ${cleanupError.message}`
+    : "";
   const { data, error } = await supabaseClient
     .from("direct_messages")
-    .select("id,sender_id,receiver_id,body,created_at")
+    .select("id,sender_id,receiver_id,body,created_at,delete_after,expires_at")
     .or(`sender_id.eq.${currentUserId},receiver_id.eq.${currentUserId}`)
     .order("created_at", { ascending: true });
   if (error) {
@@ -955,18 +959,46 @@ async function loadFriendChatMessages() {
   }
   const friendId = activeFriendChat.id;
   const messages = (data || []).filter((message) =>
-    (message.sender_id === currentUserId && message.receiver_id === friendId)
-    || (message.receiver_id === currentUserId && message.sender_id === friendId)
+    (!message.expires_at || new Date(message.expires_at).getTime() > Date.now())
+    && ((message.sender_id === currentUserId && message.receiver_id === friendId)
+      || (message.receiver_id === currentUserId && message.sender_id === friendId))
   );
   const list = $("#friend-chat-messages");
   list.replaceChildren();
   messages.forEach((message) => {
     const item = document.createElement("div");
     item.className = `friend-chat-message${message.sender_id === currentUserId ? " own" : ""}`;
-    item.appendChild(document.createTextNode(message.body));
+    const body = document.createElement("div");
+    body.className = "friend-chat-message-body";
+    body.textContent = message.body;
+    item.appendChild(body);
     const time = document.createElement("time");
     time.textContent = message.created_at ? new Date(message.created_at).toLocaleString("pl-PL") : "";
     item.appendChild(time);
+    if (message.sender_id === currentUserId) {
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "friend-chat-message-delete";
+      deleteButton.textContent = "Usuń";
+      deleteButton.setAttribute("aria-label", "Usuń swoją wiadomość");
+      deleteButton.addEventListener("click", async () => {
+        deleteButton.disabled = true;
+        const { data: deleted, error: deleteError } = await supabaseClient
+          .from("direct_messages")
+          .delete()
+          .eq("id", message.id)
+          .eq("sender_id", currentUserId)
+          .select("id");
+        if (deleteError || !deleted?.length) {
+          $("#friend-status").textContent = deleteError?.message || "Nie udało się usunąć wiadomości.";
+          $("#friend-status").className = "vault-status friend-status-error";
+          deleteButton.disabled = false;
+          return;
+        }
+        await loadFriendChatMessages();
+      });
+      item.appendChild(deleteButton);
+    }
     list.appendChild(item);
   });
   list.scrollTop = list.scrollHeight;
@@ -979,16 +1011,16 @@ function openFriendChat(friendId, username) {
   $("#friend-chat-input").focus();
   loadFriendChatMessages();
   clearInterval(friendChatTimer);
-  friendChatTimer = setInterval(loadFriendChatMessages, 15000);
+  friendChatTimer = setInterval(loadFriendChatMessages, 5000);
   if (friendChatChannel) supabaseClient.removeChannel(friendChatChannel);
   friendChatChannel = supabaseClient
     .channel(`direct_messages:${currentUserId}:${friendId}`)
     .on("postgres_changes", {
-      event: "INSERT",
+      event: "*",
       schema: "public",
       table: "direct_messages"
     }, (payload) => {
-      const message = payload.new;
+      const message = payload.eventType === "DELETE" ? payload.old : payload.new;
       if (!activeFriendChat) return;
       const belongsToChat =
         (message.sender_id === currentUserId && message.receiver_id === activeFriendChat.id)
@@ -1019,7 +1051,8 @@ $("#friend-chat-form").addEventListener("submit", async (event) => {
   const { error } = await supabaseClient.from("direct_messages").insert({
     sender_id: currentUserId,
     receiver_id: activeFriendChat.id,
-    body
+    body,
+    delete_after: $("#friend-chat-retention").value
   });
   submitButton.disabled = false;
   if (error) {
