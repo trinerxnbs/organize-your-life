@@ -447,8 +447,35 @@ h1 { font-size: 32px; }
 }
 .links-header h2 { font-size: 26px; }
 .link-form { display: flex; gap: 8px; }
-.link-form input { border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; outline: 0; }
+.link-form input,
+.link-form select,
+.link-folder-form input,
+.link-folder-filter-label + select {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 9px 11px;
+  outline: 0;
+  background: #fff;
+}
 .link-form input:focus { border-color: var(--blue); }
+.link-library-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px;
+}
+.link-folder-form { display: flex; gap: 8px; margin-right: auto; }
+.link-folder-filter-label { font-weight: 700; }
+.link-folder-tag {
+  display: inline-block !important;
+  width: fit-content;
+  margin-top: 16px !important;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 3px 8px;
+  background: #f7f9fc;
+  font-size: 10px !important;
+}
 .links-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-top: 20px; }
 .link-card {
   position: relative;
@@ -748,7 +775,10 @@ h1 { font-size: 32px; }
   .notes-list-panel { border-right: 0; border-bottom: 1px solid var(--line); }
   .editor-panel { min-height: 480px; padding: 22px 20px; }
   .link-form { flex-direction: column; }
-  .link-form input { width: 100%; }
+  .link-form input, .link-form select { width: 100%; }
+  .link-library-controls { align-items: stretch; flex-wrap: wrap; padding: 0 14px; }
+  .link-folder-form { width: 100%; margin-right: 0; }
+  .link-folder-form input { min-width: 0; flex: 1; }
   .friend-form { flex-direction: column; }
   .vault-toolbar { align-items: flex-start; flex-direction: column; }
   .password-form { grid-template-columns: 1fr; }

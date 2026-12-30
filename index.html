@@ -164,8 +164,17 @@
           <form id="link-form" class="link-form">
             <input id="link-name" type="text" maxlength="60" placeholder="Nazwa" required>
             <input id="link-url" type="url" placeholder="https://..." required>
+            <select id="link-folder" aria-label="Katalog linku"></select>
             <button class="primary-button" type="submit">Dodaj link</button>
           </form>
+        </div>
+        <div class="link-library-controls">
+          <form id="link-folder-form" class="link-folder-form">
+            <input id="link-folder-name" type="text" maxlength="40" placeholder="Nazwa katalogu" required>
+            <button class="secondary-button" type="submit">Utwórz katalog</button>
+          </form>
+          <label class="link-folder-filter-label" for="link-folder-filter">Pokaż:</label>
+          <select id="link-folder-filter" aria-label="Filtruj katalog linków"></select>
         </div>
         <div id="links-grid" class="links-grid"></div>
       </section>

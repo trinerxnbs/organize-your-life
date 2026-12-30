@@ -593,6 +593,8 @@ $("#note-title").addEventListener("input", scheduleSave);
 $("#note-body").addEventListener("input", scheduleSave);
 
 let links = storage.get("oyl-links", []);
+let linkFolders = storage.get("oyl-link-folders", []);
+const allLinkFoldersValue = "__all__";
 
 function normalizedUrl(value) {
   try {
@@ -601,26 +603,78 @@ function normalizedUrl(value) {
   } catch { return ""; }
 }
 
+function renderLinkFolderControls() {
+  const addFolderSelect = $("#link-folder");
+  const filterSelect = $("#link-folder-filter");
+  const selectedFolder = addFolderSelect.value;
+  const selectedFilter = filterSelect.options.length ? filterSelect.value : allLinkFoldersValue;
+  addFolderSelect.replaceChildren();
+  filterSelect.replaceChildren();
+
+  const unfiledOption = document.createElement("option");
+  unfiledOption.value = "";
+  unfiledOption.textContent = "Bez katalogu";
+  addFolderSelect.appendChild(unfiledOption);
+
+  const allOption = document.createElement("option");
+  allOption.value = allLinkFoldersValue;
+  allOption.textContent = "Wszystkie katalogi";
+  filterSelect.appendChild(allOption);
+
+  const unfiledFilterOption = document.createElement("option");
+  unfiledFilterOption.value = "";
+  unfiledFilterOption.textContent = "Bez katalogu";
+  filterSelect.appendChild(unfiledFilterOption);
+
+  linkFolders.forEach((folder) => {
+    const addOption = document.createElement("option");
+    addOption.value = folder.id;
+    addOption.textContent = folder.name;
+    addFolderSelect.appendChild(addOption);
+
+    const filterOption = document.createElement("option");
+    filterOption.value = folder.id;
+    filterOption.textContent = folder.name;
+    filterSelect.appendChild(filterOption);
+  });
+
+  addFolderSelect.value = linkFolders.some((folder) => folder.id === selectedFolder) ? selectedFolder : "";
+  filterSelect.value = selectedFilter === "" || selectedFilter === allLinkFoldersValue
+    || linkFolders.some((folder) => folder.id === selectedFilter)
+    ? selectedFilter
+    : allLinkFoldersValue;
+}
+
 function renderLinks() {
+  renderLinkFolderControls();
   const grid = $("#links-grid");
   grid.replaceChildren();
-  if (!links.length) {
+  const selectedFolder = $("#link-folder-filter").value;
+  const visibleLinks = links
+    .map((link, index) => ({ link, index }))
+    .filter(({ link }) => selectedFolder === allLinkFoldersValue
+      || (link.folderId || "") === selectedFolder);
+  if (!visibleLinks.length) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
-    empty.textContent = "Nie masz jeszcze zapisanych linków.";
+    empty.textContent = links.length
+      ? "W tym katalogu nie ma jeszcze linków."
+      : "Nie masz jeszcze zapisanych linków.";
     grid.appendChild(empty);
     return;
   }
-  links.forEach((link, index) => {
+  visibleLinks.forEach(({ link, index }) => {
     const card = document.createElement("article");
     card.className = "link-card";
-    card.innerHTML = `<a></a><span></span><button class="delete-link" type="button" aria-label="Usuń link">×</button>`;
+    card.innerHTML = `<a></a><span></span><span class="link-folder-tag"></span><button class="delete-link" type="button" aria-label="Usuń link">×</button>`;
     const title = card.querySelector("a");
     title.textContent = link.name;
     title.href = link.url;
     title.target = "_blank";
     title.rel = "noopener noreferrer";
     card.querySelector("span").textContent = link.url;
+    card.querySelector(".link-folder-tag").textContent =
+      linkFolders.find((folder) => folder.id === link.folderId)?.name || "Bez katalogu";
     card.addEventListener("click", (event) => {
       if (event.target.closest("a, button")) return;
       window.open(link.url, "_blank", "noopener,noreferrer");
@@ -635,6 +689,32 @@ function renderLinks() {
   });
 }
 
+$("#link-folder-filter").addEventListener("change", renderLinks);
+
+$("#link-folder-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = $("#link-folder-name").value.trim();
+  if (!name) return;
+  if (linkFolders.some((folder) => folder.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+    $("#link-folder-name").setCustomValidity("Katalog o tej nazwie już istnieje.");
+    $("#link-folder-name").reportValidity();
+    return;
+  }
+  $("#link-folder-name").setCustomValidity("");
+  const id = window.crypto?.randomUUID
+    ? window.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  linkFolders.push({ id, name });
+  storage.set("oyl-link-folders", linkFolders);
+  event.currentTarget.reset();
+  renderLinkFolderControls();
+  $("#link-folder").value = id;
+  $("#link-folder-filter").value = id;
+  renderLinks();
+});
+
+$("#link-folder-name").addEventListener("input", () => $("#link-folder-name").setCustomValidity(""));
+
 $("#link-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = $("#link-name").value.trim();
@@ -645,9 +725,11 @@ $("#link-form").addEventListener("submit", (event) => {
     return;
   }
   $("#link-url").setCustomValidity("");
-  links.unshift({ name, url });
+  const folderId = $("#link-folder").value || null;
+  links.unshift({ name, url, folderId });
   storage.set("oyl-links", links);
   event.currentTarget.reset();
+  $("#link-folder").value = folderId || "";
   renderLinks();
 });
 $("#link-url").addEventListener("input", () => $("#link-url").setCustomValidity(""));
