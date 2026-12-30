@@ -190,6 +190,21 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .nav-item.active { color: #202020; background: #fff; border-color: #fff; }
 .nav-item.active::before { content: "•"; color: var(--accent-color, #ee5f2f); font-weight: bold; }
 .nav-icon { width: 19px; font-size: 18px; text-align: center; }
+.nav-badge {
+  min-width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  margin-left: auto;
+  border-radius: 10px;
+  padding: 0 5px;
+  background: var(--accent-color, #ee5f2f);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.sidebar-collapsed .nav-badge { margin-left: 0; }
 
 .token-method {
   display: flex;

@@ -31,6 +31,7 @@ function showApp() {
           "";
         refreshSharedCalendar();
         refreshEventParticipants();
+        startNotificationTracking();
         renderCalendar();
       }
     });
@@ -146,13 +147,132 @@ let selectedDate = dateKey(today);
 let events = storage.get("oyl-events", {});
 let currentUserId = null;
 let sharedEvents = [];
+let notificationChannel = null;
+let notificationRefreshTimer = null;
 
 async function refreshSharedCalendar() {
   if (!supabaseClient) return;
   const { data, error } = await supabaseClient.rpc("get_visible_calendar_events");
   if (!error) {
     sharedEvents = data || [];
+    updateCalendarInviteBadge();
     renderCalendar();
+  }
+}
+
+function notificationStorageKey(type) {
+  return `oyl-notifications:${currentUserId}:${type}`;
+}
+
+function setNotificationBadge(id, count, label) {
+  const badge = $(`#${id}`);
+  if (!badge) return;
+  badge.hidden = count < 1;
+  badge.textContent = count > 99 ? "99+" : String(count);
+  if (count > 0) {
+    badge.setAttribute("aria-label", `${count} ${label}`);
+    badge.title = `${count} ${label}`;
+  }
+}
+
+function updateCalendarInviteBadge() {
+  const readIds = new Set(storage.get(notificationStorageKey("read-events"), []));
+  const unreadCount = sharedEvents.filter((event) => !event.is_owner && !readIds.has(event.id)).length;
+  setNotificationBadge("calendar-notification-badge", unreadCount, "nowych zaproszeń do wydarzeń");
+}
+
+function markCalendarInvitesRead() {
+  const readIds = new Set(storage.get(notificationStorageKey("read-events"), []));
+  sharedEvents.filter((event) => !event.is_owner).forEach((event) => readIds.add(event.id));
+  storage.set(notificationStorageKey("read-events"), [...readIds].slice(-1000));
+  updateCalendarInviteBadge();
+}
+
+function messageIsAfter(message, marker) {
+  if (!marker) return true;
+  const messageTime = message.created_at || "";
+  const markerTime = marker.created_at || "";
+  return messageTime > markerTime || (messageTime === markerTime && message.id > marker.id);
+}
+
+function markFriendMessagesRead(friendId, messages) {
+  const incoming = messages.filter((message) =>
+    message.sender_id === friendId && message.receiver_id === currentUserId
+  );
+  if (!incoming.length) return;
+  const latest = incoming.reduce((newest, message) => messageIsAfter(message, newest) ? message : newest, null);
+  const markers = storage.get(notificationStorageKey("read-messages"), {});
+  if (messageIsAfter(latest, markers[friendId])) {
+    markers[friendId] = { created_at: latest.created_at, id: latest.id };
+    storage.set(notificationStorageKey("read-messages"), markers);
+  }
+}
+
+async function refreshUnreadMessageBadge() {
+  if (!supabaseClient || !currentUserId) return;
+  const { data, error } = await supabaseClient
+    .from("direct_messages")
+    .select("id,sender_id,created_at,expires_at")
+    .eq("receiver_id", currentUserId)
+    .order("created_at", { ascending: true });
+  if (error) return;
+  const messages = (data || []).filter((message) =>
+    !message.expires_at || new Date(message.expires_at).getTime() > Date.now()
+  );
+  if (activeFriendChat) markFriendMessagesRead(activeFriendChat.id, messages);
+  const markers = storage.get(notificationStorageKey("read-messages"), {});
+  const unreadCount = messages.filter((message) =>
+    message.sender_id !== currentUserId && messageIsAfter(message, markers[message.sender_id])
+  ).length;
+  setNotificationBadge("friends-notification-badge", unreadCount, "nieprzeczytanych wiadomości");
+}
+
+function startNotificationTracking() {
+  if (!supabaseClient || !currentUserId) return;
+  if (notificationChannel) supabaseClient.removeChannel(notificationChannel);
+  clearInterval(notificationRefreshTimer);
+  refreshUnreadMessageBadge();
+  updateCalendarInviteBadge();
+  notificationChannel = supabaseClient
+    .channel(`notifications:${currentUserId}`)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "direct_messages",
+      filter: `receiver_id=eq.${currentUserId}`
+    }, (payload) => {
+      if (activeFriendChat?.id === payload.new.sender_id) {
+        loadFriendChatMessages();
+      } else {
+        refreshUnreadMessageBadge();
+      }
+    })
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "calendar_event_shares",
+      filter: `user_id=eq.${currentUserId}`
+    }, () => refreshSharedCalendar())
+    .subscribe();
+  notificationRefreshTimer = setInterval(() => {
+    refreshUnreadMessageBadge();
+    refreshSharedCalendar();
+  }, 60000);
+}
+
+function stopNotificationTracking() {
+  clearInterval(notificationRefreshTimer);
+  notificationRefreshTimer = null;
+  clearInterval(friendChatTimer);
+  friendChatTimer = null;
+  activeFriendChat = null;
+  if (friendChatChannel) {
+    supabaseClient.removeChannel(friendChatChannel);
+    friendChatChannel = null;
+  }
+  if (notificationChannel) {
+    supabaseClient.removeChannel(notificationChannel);
+    notificationChannel = null;
   }
 }
 
@@ -722,6 +842,7 @@ $("#password-form").addEventListener("submit", async (event) => {
 
 $("#logout-button").addEventListener("click", () => {
   (async () => {
+    stopNotificationTracking();
     if (supabaseClient) await supabaseClient.auth.signOut();
     lockVault();
     showLogin();
@@ -797,6 +918,7 @@ $$(".nav-item").forEach((button) => {
     $(`#${button.dataset.view}-view`).classList.add("active");
     const titles = { calendar: "Twój kalendarz", notes: "Twój notatnik", links: "Twoja biblioteka", passwords: "Twój magazyn haseł", friends: "Twoi znajomi", roulette: "Koło fortuny" };
     $("#page-title").textContent = titles[button.dataset.view];
+    if (button.dataset.view === "calendar") markCalendarInvitesRead();
   });
 });
 
@@ -964,6 +1086,7 @@ async function loadFriendChatMessages() {
     && ((message.sender_id === currentUserId && message.receiver_id === friendId)
       || (message.receiver_id === currentUserId && message.sender_id === friendId))
   );
+  markFriendMessagesRead(friendId, messages);
   const list = $("#friend-chat-messages");
   list.replaceChildren();
   messages.forEach((message) => {
@@ -1003,6 +1126,7 @@ async function loadFriendChatMessages() {
     list.appendChild(item);
   });
   list.scrollTop = list.scrollHeight;
+  refreshUnreadMessageBadge();
 }
 
 async function loadFriendChatRetention(friendId) {
