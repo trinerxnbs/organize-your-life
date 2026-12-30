@@ -448,24 +448,44 @@ h1 { font-size: 32px; }
 .links-header h2 { font-size: 26px; }
 .link-form { display: flex; gap: 8px; }
 .link-form input,
-.link-form select,
 .link-folder-form input,
-.link-folder-filter-label + select {
+.link-folder-card {
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 0;
   padding: 9px 11px;
   outline: 0;
   background: #fff;
 }
 .link-form input:focus { border-color: var(--blue); }
 .link-library-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  gap: 14px;
   padding: 0 24px;
 }
-.link-folder-form { display: flex; gap: 8px; margin-right: auto; }
-.link-folder-filter-label { font-weight: 700; }
+.link-folder-form { display: flex; gap: 8px; }
+.link-folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.link-folder-card {
+  min-height: 78px;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 8px;
+  box-shadow: 0 5px 16px rgba(32,45,72,.05);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+.link-folder-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(32,45,72,.1); }
+.link-folder-card.active {
+  border-color: var(--accent-color, #ee5f2f);
+  background: var(--blue-soft);
+  box-shadow: 2px 2px 0 var(--accent-color, #ee5f2f);
+}
+.link-folder-card small { color: var(--muted); font-size: 11px; }
 .link-folder-tag {
   display: inline-block !important;
   width: fit-content;
@@ -775,9 +795,9 @@ h1 { font-size: 32px; }
   .notes-list-panel { border-right: 0; border-bottom: 1px solid var(--line); }
   .editor-panel { min-height: 480px; padding: 22px 20px; }
   .link-form { flex-direction: column; }
-  .link-form input, .link-form select { width: 100%; }
-  .link-library-controls { align-items: stretch; flex-wrap: wrap; padding: 0 14px; }
-  .link-folder-form { width: 100%; margin-right: 0; }
+  .link-form input { width: 100%; }
+  .link-library-controls { padding: 0 14px; }
+  .link-folder-form { width: 100%; }
   .link-folder-form input { min-width: 0; flex: 1; }
   .friend-form { flex-direction: column; }
   .vault-toolbar { align-items: flex-start; flex-direction: column; }

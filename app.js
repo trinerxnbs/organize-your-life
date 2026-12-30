@@ -595,6 +595,7 @@ $("#note-body").addEventListener("input", scheduleSave);
 let links = storage.get("oyl-links", []);
 let linkFolders = storage.get("oyl-link-folders", []);
 const allLinkFoldersValue = "__all__";
+let activeLinkFolderFilter = allLinkFoldersValue;
 
 function normalizedUrl(value) {
   try {
@@ -603,57 +604,43 @@ function normalizedUrl(value) {
   } catch { return ""; }
 }
 
-function renderLinkFolderControls() {
-  const addFolderSelect = $("#link-folder");
-  const filterSelect = $("#link-folder-filter");
-  const selectedFolder = addFolderSelect.value;
-  const selectedFilter = filterSelect.options.length ? filterSelect.value : allLinkFoldersValue;
-  addFolderSelect.replaceChildren();
-  filterSelect.replaceChildren();
-
-  const unfiledOption = document.createElement("option");
-  unfiledOption.value = "";
-  unfiledOption.textContent = "Bez katalogu";
-  addFolderSelect.appendChild(unfiledOption);
-
-  const allOption = document.createElement("option");
-  allOption.value = allLinkFoldersValue;
-  allOption.textContent = "Wszystkie katalogi";
-  filterSelect.appendChild(allOption);
-
-  const unfiledFilterOption = document.createElement("option");
-  unfiledFilterOption.value = "";
-  unfiledFilterOption.textContent = "Bez katalogu";
-  filterSelect.appendChild(unfiledFilterOption);
-
-  linkFolders.forEach((folder) => {
-    const addOption = document.createElement("option");
-    addOption.value = folder.id;
-    addOption.textContent = folder.name;
-    addFolderSelect.appendChild(addOption);
-
-    const filterOption = document.createElement("option");
-    filterOption.value = folder.id;
-    filterOption.textContent = folder.name;
-    filterSelect.appendChild(filterOption);
+function renderLinkFolders() {
+  const folderGrid = $("#link-folders");
+  folderGrid.replaceChildren();
+  const folders = [
+    { id: allLinkFoldersValue, name: "Wszystkie linki" },
+    { id: "", name: "Bez katalogu" },
+    ...linkFolders
+  ];
+  folders.forEach((folder) => {
+    const folderCard = document.createElement("button");
+    folderCard.type = "button";
+    folderCard.className = "link-folder-card";
+    if (folder.id === activeLinkFolderFilter) folderCard.classList.add("active");
+    const title = document.createElement("strong");
+    title.textContent = folder.name;
+    const count = document.createElement("small");
+    const folderLinks = folder.id === allLinkFoldersValue
+      ? links
+      : links.filter((link) => (link.folderId || "") === folder.id);
+    count.textContent = `${folderLinks.length} ${folderLinks.length === 1 ? "link" : "linków"}`;
+    folderCard.append(title, count);
+    folderCard.addEventListener("click", () => {
+      activeLinkFolderFilter = folder.id;
+      renderLinks();
+    });
+    folderGrid.appendChild(folderCard);
   });
-
-  addFolderSelect.value = linkFolders.some((folder) => folder.id === selectedFolder) ? selectedFolder : "";
-  filterSelect.value = selectedFilter === "" || selectedFilter === allLinkFoldersValue
-    || linkFolders.some((folder) => folder.id === selectedFilter)
-    ? selectedFilter
-    : allLinkFoldersValue;
 }
 
 function renderLinks() {
-  renderLinkFolderControls();
+  renderLinkFolders();
   const grid = $("#links-grid");
   grid.replaceChildren();
-  const selectedFolder = $("#link-folder-filter").value;
   const visibleLinks = links
     .map((link, index) => ({ link, index }))
-    .filter(({ link }) => selectedFolder === allLinkFoldersValue
-      || (link.folderId || "") === selectedFolder);
+    .filter(({ link }) => activeLinkFolderFilter === allLinkFoldersValue
+      || (link.folderId || "") === activeLinkFolderFilter);
   if (!visibleLinks.length) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
@@ -689,8 +676,6 @@ function renderLinks() {
   });
 }
 
-$("#link-folder-filter").addEventListener("change", renderLinks);
-
 $("#link-folder-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = $("#link-folder-name").value.trim();
@@ -707,9 +692,7 @@ $("#link-folder-form").addEventListener("submit", (event) => {
   linkFolders.push({ id, name });
   storage.set("oyl-link-folders", linkFolders);
   event.currentTarget.reset();
-  renderLinkFolderControls();
-  $("#link-folder").value = id;
-  $("#link-folder-filter").value = id;
+  activeLinkFolderFilter = id;
   renderLinks();
 });
 
@@ -725,11 +708,12 @@ $("#link-form").addEventListener("submit", (event) => {
     return;
   }
   $("#link-url").setCustomValidity("");
-  const folderId = $("#link-folder").value || null;
+  const folderId = activeLinkFolderFilter === allLinkFoldersValue
+    ? null
+    : activeLinkFolderFilter || null;
   links.unshift({ name, url, folderId });
   storage.set("oyl-links", links);
   event.currentTarget.reset();
-  $("#link-folder").value = folderId || "";
   renderLinks();
 });
 $("#link-url").addEventListener("input", () => $("#link-url").setCustomValidity(""));
