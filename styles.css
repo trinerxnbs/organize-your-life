@@ -458,6 +458,7 @@ h1 { font-size: 32px; }
   background: #fff;
   box-shadow: 0 10px 35px rgba(32,45,72,.05);
   color: var(--ink);
+  cursor: pointer;
 }
 .link-card:hover { transform: translateY(-2px); box-shadow: 0 14px 35px rgba(32,45,72,.1); }
 .link-card a { display: block; margin-right: 24px; color: var(--ink); font-family: Georgia, serif; font-size: 19px; text-decoration: none; }

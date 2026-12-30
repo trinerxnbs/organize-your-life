@@ -621,7 +621,12 @@ function renderLinks() {
     title.target = "_blank";
     title.rel = "noopener noreferrer";
     card.querySelector("span").textContent = link.url;
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("a, button")) return;
+      window.open(link.url, "_blank", "noopener,noreferrer");
+    });
     card.querySelector("button").addEventListener("click", (event) => {
+      event.stopPropagation();
       links.splice(index, 1);
       storage.set("oyl-links", links);
       renderLinks();
